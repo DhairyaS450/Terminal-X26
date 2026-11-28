@@ -410,7 +410,7 @@ export function CommandBar() {
 
         <div className="command-row">
           <span className="command-mic" aria-hidden="true">
-            <Icon name="mic" size={20} />
+            <Icon name="mic" size={22} />
           </span>
           <input
             ref={inputRef}

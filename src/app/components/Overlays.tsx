@@ -29,7 +29,7 @@ export function EmptyState() {
       <div className="empty-mic" aria-hidden="true">
         <span />
         <span />
-        <Icon name="mic" size={22} />
+        <Icon name="mic" size={44} />
       </div>
       <p className="empty-say">
         <span>Say</span> “{FIRST_SENTENCE}”
@@ -39,7 +39,7 @@ export function EmptyState() {
         {STARTERS.map((s) => (
           <button type="button" className="starter" key={s.label} data-testid="starter" onClick={() => sayText(s.text)}>
             <span className="starter-icon">
-              <Icon name={s.icon} size={18} />
+              <Icon name={s.icon} size={28} />
             </span>
             <span className="starter-text">
               <b>{s.label}</b>

@@ -250,7 +250,7 @@ function StepRow({ step, isNew, isBase }: { step: StepView; isNew: boolean; isBa
       onPointerLeave={() => showStepFaces(-1)}
       className="step"
       data-testid="step" data-kind={step.kind} data-new={isNew} data-ok={step.ok} data-base={isBase}>
-      <span className="step-n">{step.n}</span>
+      <span className="step-n">{String(step.n).padStart(2, "0")}</span>
       <span className="step-icon">
         <Icon name={icon} />
       </span>
@@ -290,11 +290,21 @@ export function StepsPanel() {
         {steps.length > 0 && <span className="count">{steps.length}</span>}
       </header>
       {steps.length ? (
-        <ol className="steps-list">
-          {steps.map((step, i) => (
-            <StepRow key={step.id} step={step} isNew={step.id === newest} isBase={i === 0} />
-          ))}
-        </ol>
+        <>
+          <ol className="steps-list">
+            {steps.map((step, i) => (
+              <StepRow key={step.id} step={step} isNew={step.id === newest} isBase={i === 0} />
+            ))}
+          </ol>
+          <p className="steps-foot">
+            <span className="steps-foot-icon" aria-hidden="true">
+              <Icon name="pointer" size={14} />
+            </span>
+            <span>
+              Click any number to change it. Or point and say <b>make this hole M5</b>.
+            </span>
+          </p>
+        </>
       ) : (
         <div className="steps-empty">
           {restoring ? (

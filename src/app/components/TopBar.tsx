@@ -116,7 +116,7 @@ function Settings() {
         data-testid="settings-button"
         onClick={() => useApp.setState({ settingsOpen: !open, cheatOpen: false })}
       >
-        <Icon name="settings" />
+        <Icon name="settings" size={18} />
       </button>
       {open && (
         <div className="popover settings" role="dialog" aria-label="Settings" data-testid="settings">
@@ -222,10 +222,10 @@ export function TopBar() {
 
       <div className="history">
         <button type="button" className="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!part.canUndo} onClick={() => act({ type: "undo" })}>
-          <Icon name="undo" />
+          <Icon name="undo" size={18} />
         </button>
         <button type="button" className="icon-button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!part.canRedo} onClick={() => act({ type: "redo" })}>
-          <Icon name="redo" />
+          <Icon name="redo" size={18} />
         </button>
       </div>
 
@@ -264,7 +264,8 @@ export function TopBar() {
         data-testid="help-button"
         onClick={() => useApp.setState({ cheatOpen: !cheatOpen, settingsOpen: false })}
       >
-        ?
+        <Icon name="say" size={18} />
+        <span className="help-label">Things to say</span>
       </button>
     </header>
   );

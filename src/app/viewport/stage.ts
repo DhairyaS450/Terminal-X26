@@ -32,9 +32,8 @@ const BACKDROP_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main() {
+    // Flat by design: the two ends are the same colour, and there is no glow.
     vec3 c = mix(uBottom, uTop, smoothstep(0.0, 1.0, vUv.y));
-    vec2 q = (vUv - uCenter) * vec2(uAspect, 1.0);
-    c += vec3(0.020, 0.023, 0.028) * exp(-dot(q, q) * 2.6);
     c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
     gl_FragColor = vec4(c, 1.0);
   }
@@ -136,6 +135,9 @@ const SHADOW_FRAGMENT = /* glsl */ `
 
 const GRID_STEPS = [1, 5, 10, 50, 100, 500, 1000, 5000];
 
+/** On a light stage a soft black shadow at full strength reads as a stain; this keeps it a footprint. */
+const SHADOW_OPACITY = 0.26;
+
 export class Ground {
   readonly group = new Group();
   private readonly grid: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -158,10 +160,10 @@ export class Ground {
           uOpacity: { value: 1 },
           uFloor: { value: 0.5 },
           uLines: { value: 1 },
-          uFloorColor: { value: new Color(0x1b2028) },
+          uFloorColor: { value: new Color(HEX.floor) },
           uRadius: { value: this.radius },
           uCenter: { value: new Vector2() },
-          uColor: { value: new Color(0x3d4553) },
+          uColor: { value: new Color(HEX.grid) },
           uAxisX: { value: new Color(HEX.axisX) },
           uAxisY: { value: new Color(HEX.axisY) },
         },
@@ -181,7 +183,7 @@ export class Ground {
           uMin: { value: new Vector2() },
           uMax: { value: new Vector2() },
           uSoft: { value: 4 },
-          uOpacity: { value: 0.5 },
+          uOpacity: { value: SHADOW_OPACITY },
         },
         transparent: true,
         depthWrite: false,
@@ -210,7 +212,7 @@ export class Ground {
     const soft = Math.min(9, Math.max(1.6, span * 0.05));
     u.uSoft.value = soft;
     // A part lifted off the ground casts a weaker shadow.
-    u.uOpacity.value = 0.5 * Math.exp(-Math.max(0, min[2]) / 25);
+    u.uOpacity.value = SHADOW_OPACITY * Math.exp(-Math.max(0, min[2]) / 25);
     this.shadow.scale.set(max[0] - min[0] + soft * 8, max[1] - min[1] + soft * 8, 1);
     this.shadow.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, -0.02);
   }
@@ -279,7 +281,7 @@ function letterSprite(letter: string, color: string): Sprite {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.font = `600 40px ${CSS.ui}`;
+    ctx.font = `700 40px ${CSS.display}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = color;
@@ -307,9 +309,9 @@ export class Triad {
 
   constructor() {
     const axes: [number, string, string, Vec3][] = [
-      [HEX.axisX, "#ff8585", "X", [1, 0, 0]],
-      [HEX.axisY, "#5ee6ad", "Y", [0, 1, 0]],
-      [HEX.axisZ, "#7db6ff", "Z", [0, 0, 1]],
+      [HEX.axisX, "#d42c16", "X", [1, 0, 0]],
+      [HEX.axisY, "#2b4bdb", "Y", [0, 1, 0]],
+      [HEX.axisZ, "#151515", "Z", [0, 0, 1]],
     ];
     for (const [hex, css, letter, d] of axes) {
       const geometry = new LineSegmentsGeometry();

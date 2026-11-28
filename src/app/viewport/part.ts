@@ -221,12 +221,12 @@ export class PartView {
   private readonly sharpMaterial: LineMaterial;
   private readonly smoothMaterial: LineMaterial;
   private readonly ghostMaterial: LineMaterial;
-  private readonly hoverEdge = new EdgeHighlight(HEX.accent, 0x2a1a00, SIZES.hoverEdgeWidth, ORDER.hover);
+  private readonly hoverEdge = new EdgeHighlight(HEX.accent, HEX.accentCasing, SIZES.hoverEdgeWidth, ORDER.hover);
   /** The boundary of the face under the cursor: hover is an outline, so an amber flood can only mean "this just changed". */
-  private readonly hoverOutline = new EdgeHighlight(HEX.accent, 0x2a1a00, SIZES.hoverOutlineWidth, ORDER.hover - 0.5);
+  private readonly hoverOutline = new EdgeHighlight(HEX.accent, HEX.accentCasing, SIZES.hoverOutlineWidth, ORDER.hover - 0.5);
   /** The edges of the faces a step hovered in the list made. */
-  private readonly stepOutline = new EdgeHighlight(HEX.step, 0x0b1a3d, SIZES.hoverOutlineWidth, ORDER.selected - 0.5);
-  private readonly selectedEdges = new EdgeHighlight(HEX.select, 0x04293d, SIZES.selectedEdgeWidth, ORDER.selected);
+  private readonly stepOutline = new EdgeHighlight(HEX.step, HEX.selectCasing, SIZES.hoverOutlineWidth, ORDER.selected - 0.5);
+  private readonly selectedEdges = new EdgeHighlight(HEX.select, HEX.selectCasing, SIZES.selectedEdgeWidth, ORDER.selected);
 
   private readonly plane = new Plane(new Vector3(-1, 0, 0), 0);
   private readonly clip: Plane[];
@@ -269,7 +269,7 @@ export class PartView {
           "#include <begin_vertex>",
           "#include <begin_vertex>\n{ int fi = int(aFace + 0.5); int tw = textureSize(uTint, 0).x; vTint = texelFetch(uTint, ivec2(fi % tw, fi / tw), 0); }",
         );
-      // Mixed in after tone mapping so hover amber and selection cyan are the
+      // Mixed in after tone mapping so hover yellow and selection cobalt are the
       // exact interface colours whatever the lighting does.
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec4 vTint;")
@@ -304,8 +304,9 @@ export class PartView {
       vertexShader: CAP_VERTEX,
       fragmentShader: CAP_FRAGMENT,
       uniforms: {
-        uColor: { value: new Color(0xd69a3a) },
-        uHatch: { value: new Color(0x8a5a12) },
+        // The cut face is signal red with a darker hatch, like a section on a drawing.
+        uColor: { value: new Color(0xd42c16) },
+        uHatch: { value: new Color(0x7a170a) },
         uPixelRatio: { value: 1 },
       },
       side: DoubleSide,
@@ -324,7 +325,7 @@ export class PartView {
     this.cap.visible = false;
     // Leave the stencil clean for the next frame.
     this.cap.onAfterRender = (renderer: WebGLRenderer) => renderer.clearStencil();
-    this.capOutline = new FatLines({ color: 0x3a2606, width: 1.4, opacity: 0.95, renderOrder: ORDER.capOutline }, 256);
+    this.capOutline = new FatLines({ color: HEX.edgeDark, width: 1.6, opacity: 0.95, renderOrder: ORDER.capOutline }, 256);
 
     this.group.add(this.cap, this.capOutline.object, ...this.selectedEdges.objects, ...this.hoverOutline.objects, ...this.stepOutline.objects, ...this.hoverEdge.objects);
   }
