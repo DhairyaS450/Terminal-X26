@@ -26,9 +26,12 @@ Voice-first CAD for plates and brackets. See README.md for how it fits together.
 3. Do not register tools by hand in `voiceos/src/mcp.ts`: `buildServer` there
    registers every entry of `TOOLS`. Only change `mcp.ts` for behaviour every
    tool shares (hooks, results, the command log).
-4. State that must outlive one request (the hook's turn, the command log) is
+4. Rules that hold for every tool go in `SERVER_INSTRUCTIONS` in
+   `src/core/tools.ts`; what one tool needs goes in its own description
+   (a client may never show the server instructions to its model).
+5. State that must outlive one request (the hook's turn, the command log) is
    module-level in `mcp.ts`. Nothing may depend on an MCP session.
-5. `npm run build`, then `npm run e2e`.
+6. `npm run build`, then `npm run e2e`.
 
 ## Tests
 

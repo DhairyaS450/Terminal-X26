@@ -22,7 +22,7 @@ import { z } from "zod";
 import { parse } from "../../src/core/parser";
 import { PROTOCOL } from "../../src/core/protocol";
 import type { ExecResponse, HubStatus, PartSummary, WireFile, WireResult } from "../../src/core/protocol";
-import { coerceArg, createsPart, describeRequest, isClockSentence, FAST_COMMANDS_PREF, HOOK_TOOLS, hookTakes, meantForAnotherApp, planTool, rewritesHistory, sameCommand, TOOLS } from "../../src/core/tools";
+import { coerceArg, createsPart, describeRequest, isClockSentence, FAST_COMMANDS_PREF, HOOK_TOOLS, hookTakes, meantForAnotherApp, planTool, rewritesHistory, sameCommand, SERVER_INSTRUCTIONS, TOOLS } from "../../src/core/tools";
 import type { HookApp, JsonProp, ToolDef, ToolPlan } from "../../src/core/tools";
 import type { Command, GlanceBlock } from "../../src/core/types";
 import { contextText, noteCard, resultCard, stateCard, stateData } from "./cards";
@@ -516,15 +516,13 @@ async function hookAnswer(name: string, run: () => Promise<HookResult>): Promise
 
 // ------------------------------------------------------------------ the server
 
-const INSTRUCTIONS =
-  'Spoken Parts is a voice CAD app for plates and brackets, open in the user\'s browser. The user points with the mouse and speaks: "this", "here" and "these" mean what they point at or selected, which every tool accepts as "pointer". All lengths are millimetres.';
 const hookInput = { payload_json: z.string().describe("The hook payload from VoiceOS, as a JSON string.") };
 // Built once: the same schemas serve every request.
 const shapes = new Map(TOOLS.map((tool) => [tool.name, zodShape(tool)]));
 
 /** One MCP server for one request. `raw` holds each tools/call's arguments as sent, by request id, for the command log. */
 function buildServer(prefs: Prefs, raw: Map<string | number, unknown>): McpServer {
-  const server = new McpServer({ name: "spoken-parts", version: VERSION }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "spoken-parts", version: VERSION }, { instructions: SERVER_INSTRUCTIONS });
 
   for (const tool of TOOLS) {
     server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: shapes.get(tool.name)! }, async (args: Record<string, unknown>, extra: { requestId: string | number }) => {

@@ -472,6 +472,8 @@ async function main() {
   try {
     const info = client.getServerVersion();
     check("MCP initialize handshake", !!info && info.name === "spoken-parts", short(info), `${info?.name} v${info?.version}`);
+    const instructions = client.getInstructions() ?? "";
+    check("the server instructions are sent", /millimetres/.test(instructions) && /pointer/.test(instructions), short(instructions), `${instructions.split(/\r?\n/).length} lines`);
 
     // --- tools/list
     const listed = (await client.listTools()).tools;

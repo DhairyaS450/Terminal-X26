@@ -377,11 +377,11 @@ export const TOOLS: ToolDef[] = [
     name: "run_cad_command",
     title: "Run a CAD command",
     description:
-      'Run CAD commands in Spoken Parts, written in the app\'s own short form. Use when the request is not covered by the other Spoken Parts tools, or is several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". Rewrite a vague request into that form with real numbers first ("make it a bit bigger" -> "make it 10 longer"). Prefer the specific tools when one fits.',
+      'Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app\'s own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Give real numbers in millimetres ("make it a bit bigger" -> "make it 10 longer"). If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.',
     inputSchema: {
       type: "object",
       properties: {
-        command: str('Short CAD commands, e.g. "set the material to steel" or "fillet the corners 4 then export the stl". Keep "this", "here" and "these" as said; the app knows what the user is pointing at.'),
+        command: str('One or more plain English CAD sentences, joined with "then", e.g. "set the material to steel" or "fillet the corners 4 then export the stl". Keep "this", "here" and "these" as said; the app knows what the user is pointing at.'),
       },
       required: ["command"],
     },
@@ -389,12 +389,33 @@ export const TOOLS: ToolDef[] = [
   {
     name: "open_app",
     title: "Open Spoken Parts",
-    description: 'Open the Spoken Parts CAD app in the browser, starting it if needed. Use when the user asks for Spoken Parts itself: "open Spoken Parts", "start Spoken Parts", "show me Spoken Parts". Not for making a part: create_part opens the app by itself.',
+    description: 'Open the Spoken Parts CAD app in a browser tab, unless a tab is already open. Use when the user asks for Spoken Parts itself: "open Spoken Parts", "start Spoken Parts", "show me Spoken Parts". Not for making a part: create_part opens the app by itself.',
     inputSchema: { type: "object", properties: {} },
   },
 ];
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
+
+/**
+ * What every MCP client is told once, when it connects (the MCP server's
+ * instructions): the rules that hold for every tool. What one tool needs
+ * belongs in its own description, because a client may not show these to its
+ * model at all.
+ */
+export const SERVER_INSTRUCTIONS = [
+  "Spoken Parts is a voice CAD app for flat plates, L-brackets and discs. The part lives in a browser tab on this computer; these tools change it and read it.",
+  "",
+  "- Units: every length is millimetres. Convert inches (x 25.4) and centimetres (x 10) before calling.",
+  '- Pointing: "this", "here" and "that" mean what is under the user\'s mouse; "these" and "those" mean what they selected. Pass "pointer" (the default) and never ask for coordinates.',
+  "- Coordinates, only when the user gives them: x and y are millimetres from the centre of the part, x along its length, y along its width.",
+  '- Pick the specific tool for the request (create_part, add_hole, round_edges, ...). For several steps in one sentence, call the tools in order, or pass the whole sentence to run_cad_command.',
+  "- Leave out any number the user did not give: the app has defaults. Do not invent one.",
+  "- Every result already includes the part (its name, size and steps). Do not call get_part_state before or after other tools.",
+  "- Everything can be undone with the history tool, so act on a clear request without asking for confirmation.",
+  '- When a call fails, its text says why and what was done before it. Fix what it names, or rephrase, and try once more. Never repeat a call that timed out: the app may still be running it.',
+  '- If a result says Spoken Parts is not open, tell the user. Only making a new part, or open_app, opens it.',
+  '- Answer the user in one short sentence. The "say" field of a result is written for that.',
+].join("\n");
 
 // ------------------------------------------------------------------ argument reading
 
