@@ -45,16 +45,19 @@ function kitName(key: string | undefined): string | null {
   return KITS.find((k) => k.key === key)?.name ?? key;
 }
 
-const SHAPE = { plate: "plate", lbracket: "L-bracket", disc: "disc" } as const;
-const QUESTION = { mass: "weight", size: "size", fit: "fit", wall: "thinnest wall", volume: "volume", holes: "hole count", summary: "summary" } as const;
+const SHAPE = { plate: "plate", lbracket: "L-bracket", disc: "disc", stand: "stand" } as const;
+const QUESTION = { mass: "weight", size: "size", fit: "fit", wall: "thinnest wall", volume: "volume", holes: "hole count", summary: "summary", parameters: "parameters" } as const;
+const PROCESS = { fdm: "3D printing", laser: "laser cutting", cnc: "CNC milling" } as const;
 
 export function chipsFor(c: Command): string[] {
   const out: (string | null | undefined | false)[] = [];
   switch (c.type) {
     case "create": {
-      out.push(SHAPE[c.shape]);
+      out.push(c.shape === "stand" ? (c.device === "tablet" || (c.width ?? 0) >= 140 ? "tablet stand" : "phone stand") : SHAPE[c.shape]);
       const dims =
-        c.shape === "disc"
+        c.shape === "stand"
+          ? [c.length !== undefined ? `${n(c.length)} deep` : null, c.width !== undefined ? `${n(c.width)} wide` : null, c.angle !== undefined ? `${n(c.angle)}°` : null, c.thickness !== undefined ? `${n(c.thickness)} thick` : null]
+          : c.shape === "disc"
           ? [c.diameter !== undefined ? `Ø${n(c.diameter)}` : null, c.thickness !== undefined ? `${n(c.thickness)} thick` : null]
           : c.shape === "lbracket"
             ? [
@@ -188,6 +191,24 @@ export function chipsFor(c: Command): string[] {
       break;
     case "select":
       out.push("select", c.what === "clear" ? "nothing" : edges(c.what));
+      break;
+    case "check":
+      out.push("check the design", c.process ? `for ${PROCESS[c.process]}` : null);
+      break;
+    case "fix":
+      out.push("fix", c.all ? "everything" : c.rule ? c.rule.replace(/_/g, " ") : "the worst issue");
+      break;
+    case "process":
+      out.push("make by", PROCESS[c.process]);
+      break;
+    case "param":
+      out.push("set", c.name.replace(/_/g, " "), c.value !== undefined ? `to ${n(c.value)}` : c.delta !== undefined ? `${c.delta > 0 ? "+" : "−"}${n(Math.abs(c.delta))}` : null);
+      break;
+    case "adopt":
+      out.push("import", c.name ?? "a part", `${c.features.length} steps`);
+      break;
+    case "snapshot":
+      out.push("picture", c.view ? `from the ${c.view}` : "of this view");
       break;
   }
   return out.filter((x): x is string => typeof x === "string" && x.trim().length > 0);

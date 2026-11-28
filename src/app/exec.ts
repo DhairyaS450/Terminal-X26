@@ -4,13 +4,17 @@
 
 import { buildAiRequest, commandsFromAi } from "../core/ai";
 import { parse } from "../core/parser";
+import type { ParseResult } from "../core/parser";
 import type { ExecRequest, PartSummary, WireFile, WireResult } from "../core/protocol";
 import { summarize } from "../core/protocol";
 import type { Command, ExecResult, PointerContext, UiEffect } from "../core/types";
 import { NO_POINTER } from "../core/types";
 import { chipsFor, flashLabel, usesPointer } from "./chips";
 import { deliver } from "./files";
+import { takeSnapshot } from "./snapshot";
 import { KERNEL_TIMEOUT, START_FAILED } from "../kernel/client";
+import { closestPhrases, FIRST_SENTENCE } from "./phrases";
+import type { Suggestion } from "./phrases";
 import { clockCommand, countSentence, stopRace } from "./race";
 import { interpret } from "./ai";
 import { getViewport, pointerSummary, session } from "./runtime";
@@ -41,6 +45,8 @@ const CAN_SEND: ReadonlySet<string> = new Set(["agent"]);
 const HELP = /^(?:help|help me|what can i say|what do i say|what can you do|show (?:me )?what i can say|(?:show|open) (?:the )?(?:help|list|cheat sheet|commands))$/;
 const HIDE_HELP = /^(?:(?:hide|close) (?:the )?(?:help|list|cheat sheet|commands))$/;
 const QUIET_TYPES: ReadonlySet<string> = new Set(["view", "display", "section", "zoom", "spin", "orbit", "select"]);
+/** Answers the linter HUD shows by itself: their cards go to VoiceOS only. */
+const HUD_TYPES: ReadonlySet<string> = new Set(["check", "process"]);
 /**
  * Where a sentence the parser cannot read is handed to the AI: words typed or
  * dictated into the command bar. The VoiceOS agent already is a model, and the
@@ -59,6 +65,25 @@ const MARK_TTL_MS = 60000;
 /** Pause between the last word and the mark reaching this tab, on top of the speech itself. */
 const MARK_LEAD_MS = 1200;
 const MARK_DEFAULT_SPEECH_MS = 2500;
+
+/**
+ * Parse words the person said or typed to this app: into its command bar, or
+ * sent to its tab by the hub. They are clearly meant for the app, so the
+ * parser forgives misheard, dropped and extra words ("startup plate" for
+ * "start a plate") and says, in heardAs, what it understood.
+ */
+export function parseSpoken(text: string): ParseResult & { heardAs?: string } {
+  const lenient = parse as (raw: string, opts?: { lenient?: boolean }) => ParseResult & { heardAs?: string };
+  return lenient(text, { lenient: true });
+}
+
+/** What to offer when nothing was understood: the closest phrases, or a way to start. */
+export function suggestionsFor(text: string): Suggestion[] {
+  const close = closestPhrases(text, 2);
+  if (close.length) return close;
+  const hasPart = useApp.getState().part.hasPart;
+  return [{ text: hasPart ? "hole here, M4" : FIRST_SENTENCE, pointer: hasPart }, { text: "what can I say", pointer: false }];
+}
 
 let chain: Promise<unknown> = Promise.resolve();
 
@@ -194,7 +219,7 @@ function sentenceKey(text: string): string {
     .trim();
   if (!words) return "";
   try {
-    const parsed = parse(text);
+    const parsed = parseSpoken(text);
     if (parsed.ok && parsed.commands.length) return `means ${JSON.stringify(parsed.commands)}`;
   } catch {
     // The words alone will do.
@@ -315,6 +340,7 @@ function toWire(r: ExecResult, files: WireFile[] | undefined): WireResult {
   if (r.effects) out.effects = r.effects;
   if (files) out.files = files;
   if (r.data) out.data = r.data;
+  if (r.alert) out.alert = r.alert;
   return out;
 }
 
@@ -342,12 +368,14 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
   };
 
   let commands: Command[] | undefined = req.commands?.length ? req.commands : undefined;
+  /** Set when the words had to be repaired: the bar shows what they were taken to mean. */
+  let heardAs: string | undefined;
 
   /** An answer the shell gives itself, without the parser or the kernel. */
   const shellAnswer = (type: string, chip: string, say: string, ok = true): ExecOutcome => {
     const ms = elapsed();
     if (show) {
-      setBar({ phase: "done", id, origin, text, chips: [chip], ok, say, ms, working: "" });
+      setBar({ phase: "done", id, origin, text, chips: [chip], ok, say, ms, working: "", heardAs: undefined, suggest: undefined });
       pushTranscript({ id, origin, text, chips: [chip], ok, say, ms });
     }
     return { results: [{ ok, type, say, changed: false }], state: safeSummary() };
@@ -376,10 +404,19 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
   let ptr: PointerContext | undefined;
   let viaAi = false;
   if (!commands) {
-    const parsed = parse(text);
+    let parsed: ReturnType<typeof parseSpoken>;
+    try {
+      parsed = parseSpoken(text);
+    } catch (e) {
+      console.error("parse:", e);
+      parsed = { ok: false, commands: [], normalized: text };
+    }
     let say = parsed.hint ?? (text ? NOT_A_COMMAND : "Say or type a command.");
-    if (parsed.ok && parsed.commands.length) commands = parsed.commands;
-    else if (text && AI_SOURCES.has(req.source)) {
+    if (parsed.ok && parsed.commands.length) {
+      commands = parsed.commands;
+      const repaired = parsed.heardAs?.trim();
+      if (repaired && repaired.toLowerCase() !== plainWords(text)) heardAs = repaired;
+    } else if (text && AI_SOURCES.has(req.source)) {
       // The pointer and the part as they were when the words came in: the model takes a second or two.
       ptr = pointerFor(req, text, opts);
       const request = buildAiRequest(text, safeSummary(), pointerSummary());
@@ -398,8 +435,10 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
     }
     if (!commands) {
       const ms = elapsed();
+      // A sentence that asked for its missing number is help enough; words that meant nothing get a way forward.
+      const suggest = text && !parsed.hint ? suggestionsFor(text) : undefined;
       if (show) {
-        setBar({ phase: "done", id, origin, text, chips: [], ok: false, say, ms, working: "" });
+        setBar({ phase: "done", id, origin, text, chips: [], ok: false, say, ms, working: "", heardAs: undefined, suggest });
         if (text && origin !== "click") pushTranscript({ id, origin, text, chips: [], ok: false, say, ms });
       }
       return { results: [{ ok: false, type: "unknown", say, changed: false }], state: safeSummary() };
@@ -411,7 +450,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
   if (viaAi) chips = ["AI", ...chips];
   const shown = text || chips.join(" ");
   // The last answer's card stays until the new one replaces it: closing it first would move the part twice.
-  if (show) setBar({ phase: "running", id, origin, text: shown, chips, ok: true, say: "", ms: null, working: workingWord(commands) });
+  if (show) setBar({ phase: "running", id, origin, text: shown, chips, ok: true, say: "", ms: null, working: workingWord(commands), heardAs, suggest: undefined });
   busy(1);
 
   const wire: WireResult[] = [];
@@ -454,8 +493,20 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
           if (show) toast(say, "info");
         } else if (show) toast(savedToast(files), "ok");
       }
-      if (results[i].card?.length) card = results[i].card;
+      // A picture is taken here, where the screen is: the session only knows the part.
+      let image: WireResult["image"];
+      if (r.ok && r.type === "snapshot") {
+        const shot = await takeSnapshot(safeSummary().name, cmd?.type === "snapshot" && !!cmd.view);
+        if (shot) {
+          image = shot.image;
+          if (shot.file) files = [shot.file];
+          results[i] = { ...r, say: shot.file ? `Picture saved to ${folderOf(shot.file.path)}.` : r.say };
+        } else results[i] = { ...r, ok: false, say: "I could not take a picture of the view. Bring the Spoken Parts tab to the front and say it again." };
+      }
+      // A lint's card is for the VoiceOS notch; in the app the linter HUD already shows it, so it is not shown twice.
+      if (results[i].card?.length && !HUD_TYPES.has(results[i].type)) card = results[i].card;
       wire.push(toWire(results[i], files));
+      if (image) wire[wire.length - 1].image = image;
     }
   } catch (e) {
     // Whatever broke after the session ran, the bar must not stay on "working".
@@ -479,7 +530,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
     // An answer about the part as it was is stale once the part changes. A pinned card is the person's to close.
     else if (results.some((r) => r.changed) && !useApp.getState().card?.pinned) closeCard();
     if (show) {
-      setBar({ phase: "done", id, origin, text: shown, chips, ok, say, ms, working: "" });
+      setBar({ phase: "done", id, origin, text: shown, chips, ok, say, ms, working: "", heardAs, suggest: undefined });
       if (origin !== "click") pushTranscript({ id, origin, text: shown, chips, ok, say, ms });
       // The command bar already answers what was said or typed into it. A toast
       // is for what could be missed: a change, or a failure, caused by a click
@@ -487,10 +538,13 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
       const quiet = results.every((r) => QUIET_TYPES.has(r.type));
       if (origin === "click" && !ok) toast(say, "bad");
       else if (origin === "click" && !quiet && !results.some((r) => r.files?.length)) toast(say, "ok");
+      // A change that brought in a design problem says so at once, whatever route it came by.
+      const alert = [...results].reverse().find((r) => r.ok && r.alert)?.alert;
+      if (alert) toast(alert, "bad");
     }
   } catch (e) {
     console.error("exec:", e);
-    setBar({ phase: "done", id, origin, text: shown, chips, ok, say, ms, working: "" });
+    setBar({ phase: "done", id, origin, text: shown, chips, ok, say, ms, working: "", heardAs, suggest: undefined });
   }
   return { results: wire, state: safeSummary() };
 }

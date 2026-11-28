@@ -51,6 +51,13 @@ export interface ViewportApi {
   onSelection(cb: (sel: { faces: number[]; edges: number[] }) => void): () => void;
   /** Tint these faces softly (the faces a step hovered in the list made). Pass [] to clear. */
   highlightFaces(faces: number[]): void;
+  /**
+   * The hardware linter's findings on the solid now shown: these faces glow red (#ef4444) and
+   * these edges get a red outline. `focus`: the finding picked in the list glows stronger. [] clears.
+   */
+  setLint(faces: number[], edges: number[], focus?: number[]): void;
+  /** The part just turned manufacturable: an emerald (#10b981) pulse over the whole part. */
+  passPulse(): void;
   /** A ripple at a 3D point: "it happened here". */
   flashAt(point: Vec3, label?: string): void;
   /** PNG data URL of the current view. */

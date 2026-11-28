@@ -15,7 +15,10 @@ const TYPE_LABELS: Record<string, string> = {
   fillet: "Fillet", chamfer: "Chamfer", kit: "Kit holes", edit: "Edit", resize: "Resize", delete: "Delete", move: "Move",
   undo: "Undo", redo: "Redo", goto: "Go back", reset: "Start over", view: "View", display: "Display", section: "Section",
   zoom: "Zoom", spin: "Spin", orbit: "Turn view", rotate: "Rotate", mirror: "Mirror", inspect: "Measure", material: "Material", kitset: "Kit", export: "Export", select: "Selection", unknown: "Not understood",
+  check: "Lint", fix: "Auto-Fix", process: "Process", param: "Parameter",
 };
+
+const LINT_LABEL: Record<string, string> = { "3d_print": "3D Print", laser_cut: "Laser Cut", cnc: "CNC" };
 
 export function sizeText(size: Vec3 | null | undefined): string | undefined {
   if (!size) return undefined;
@@ -48,6 +51,8 @@ function partPairs(state: PartSummary | null | undefined, pointer?: PointerSumma
   const size = sizeText(state.size);
   if (size) pairs.push(["Size", size]);
   pairs.push(["Steps", String(state.steps.length)]);
+  // The hardware linter, red or green, for the process it was linted for.
+  if (state.lint) pairs.push(["Linter", `${state.lint.passed ? "✓ Manufacturable" : `✕ ${state.lint.issues} issue${state.lint.issues === 1 ? "" : "s"}`} · ${LINT_LABEL[state.lint.process] ?? state.lint.process}`]);
   if (state.material) pairs.push(["Material", materialName(state.material)]);
   const pointing = pointerText(pointer);
   if (pointing) pairs.push(["Pointing at", pointing]);
@@ -77,7 +82,9 @@ export function resultCard(results: WireResult[], state: PartSummary | null, fil
   if (files.length) {
     blocks.push({ type: "list", header: files.length === 1 ? "Exported file" : "Exported files", rows: files.map((f) => ({ icon: "file", title: f.name, subtitle: pathTail(f.path, 72), trailing: bytesText(f.size) })) });
   } else if (results.length) {
-    blocks.push({ type: "list", rows: results.map(sayRow) });
+    // A design problem the change brought in rides along as its own row.
+    const alerts = results.filter((r) => r.ok && r.alert).map((r) => ({ title: "Design check", subtitle: String(r.alert), badge: { text: "Issue", tone: "bad" } }));
+    blocks.push({ type: "list", rows: [...results.map(sayRow), ...alerts.slice(-1)] });
   }
   const pairs = partPairs(state);
   if (pairs.length) blocks.push({ type: "keyValue", pairs });
@@ -114,7 +121,7 @@ export function stateData(status: HubStatus): Record<string, unknown> {
   const p = tab?.pointer ?? null;
   return {
     part: part
-      ? { name: part.name, size_mm: part.size ? part.size.map((v) => Number(num(v))) : null, volume_mm3: Number(num(part.volume, 1)), material: part.material, kit: part.kit, steps: part.steps }
+      ? { name: part.name, size_mm: part.size ? part.size.map((v) => Number(num(v))) : null, volume_mm3: Number(num(part.volume, 1)), material: part.material, kit: part.kit, steps: part.steps, process: part.process ?? null, lint: part.lint ?? null, design_issues: part.issues ?? [], parameters: part.params ?? [] }
       : null,
     pointer: p ? { kind: p.kind, description: p.desc, point_mm: p.point.map((v) => Number(num(v))), selected_faces: p.selectedFaces, selected_edges: p.selectedEdges } : null,
     tab: tab ? { focused: tab.focused, visible: tab.visible } : null,
@@ -142,6 +149,14 @@ export function contextText(status: HubStatus): string {
   } else {
     lines.push('There is no part yet. A request like "start a plate 96 by 64, 3 thick" creates one.');
   }
+  const found = (part.issues ?? []).filter((i) => i.severity !== "info");
+  if (part.lint) {
+    lines.push(`Hardware linter (${part.lint.process}): ${part.lint.passed ? "PASS, manufacturable" : `FAIL, ${part.lint.issues} issue${part.lint.issues === 1 ? "" : "s"} (${part.lint.rules.join(", ")})`}. Say: "${part.lint.summary}"${part.lint.passed ? "" : " auto_fix_for_process repairs them."}`);
+  }
+  if (found.length) {
+    lines.push(`Design checks (${part.process ?? "auto"}): ${found.length} problem${found.length === 1 ? "" : "s"}. auto_fix_for_process (or fix_design_issue for one) repairs the ones marked fixable.`);
+    for (const i of found.slice(0, 3)) lines.push(`- ${clip(i.say, 150) ?? i.title}${i.fix ? ` (fixable: ${i.fix})` : ""}`);
+  } else if (part.steps.length && part.issues) lines.push("Design checks: all pass.");
   const p = tab.pointer;
   if (p) {
     lines.push(`The mouse is on: ${p.desc} at (${p.point.map((v) => num(v, 1)).join(", ")}) mm. Selected: ${p.selectedFaces} face${p.selectedFaces === 1 ? "" : "s"}, ${p.selectedEdges} edge${p.selectedEdges === 1 ? "" : "s"}.`);

@@ -105,6 +105,47 @@
       },
       "expectedGlanceBlocks": 3
     },
+    "check_design": {
+      "args": {
+        "process": "cnc"
+      },
+      "expectedGlanceBlocks": 3
+    },
+    "set_parameter": {
+      "args": {
+        "name": "hole1_inset",
+        "value": 3
+      },
+      "expectedGlanceBlocks": 3
+    },
+    "fix_design_issue": {
+      "args": {
+        "issue": "all"
+      },
+      "expectedGlanceBlocks": 3
+    },
+    "lint_for_process": {
+      "args": {
+        "process": "3d_print"
+      },
+      "expectedGlanceBlocks": 3
+    },
+    "auto_fix_for_process": {
+      "args": {
+        "process": "3d_print"
+      },
+      "expectedGlanceBlocks": 3
+    },
+    "list_parameters": {
+      "args": {},
+      "expectedGlanceBlocks": 3
+    },
+    "look_at_part": {
+      "args": {
+        "view": "iso"
+      },
+      "expectedGlanceBlocks": 3
+    },
     "get_part_state": {
       "args": {},
       "expectedGlanceBlocks": 3

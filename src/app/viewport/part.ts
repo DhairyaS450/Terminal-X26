@@ -221,12 +221,14 @@ export class PartView {
   private readonly sharpMaterial: LineMaterial;
   private readonly smoothMaterial: LineMaterial;
   private readonly ghostMaterial: LineMaterial;
-  private readonly hoverEdge = new EdgeHighlight(HEX.accent, 0x2a1a00, SIZES.hoverEdgeWidth, ORDER.hover);
+  private readonly hoverEdge = new EdgeHighlight(HEX.accent, HEX.accentCasing, SIZES.hoverEdgeWidth, ORDER.hover);
   /** The boundary of the face under the cursor: hover is an outline, so an amber flood can only mean "this just changed". */
-  private readonly hoverOutline = new EdgeHighlight(HEX.accent, 0x2a1a00, SIZES.hoverOutlineWidth, ORDER.hover - 0.5);
+  private readonly hoverOutline = new EdgeHighlight(HEX.accent, HEX.accentCasing, SIZES.hoverOutlineWidth, ORDER.hover - 0.5);
   /** The edges of the faces a step hovered in the list made. */
-  private readonly stepOutline = new EdgeHighlight(HEX.step, 0x0b1a3d, SIZES.hoverOutlineWidth, ORDER.selected - 0.5);
-  private readonly selectedEdges = new EdgeHighlight(HEX.select, 0x04293d, SIZES.selectedEdgeWidth, ORDER.selected);
+  private readonly stepOutline = new EdgeHighlight(HEX.step, HEX.selectCasing, SIZES.hoverOutlineWidth, ORDER.selected - 0.5);
+  private readonly selectedEdges = new EdgeHighlight(HEX.select, HEX.selectCasing, SIZES.selectedEdgeWidth, ORDER.selected);
+  /** The outline of what the hardware linter fails: sharp corners, tight holes. Signal red over a dark casing. */
+  private readonly lintEdges = new EdgeHighlight(HEX.lintBad, HEX.lintBadCasing, SIZES.selectedEdgeWidth, ORDER.selected - 0.25);
 
   private readonly plane = new Plane(new Vector3(-1, 0, 0), 0);
   private readonly clip: Plane[];
@@ -243,7 +245,10 @@ export class PartView {
   private hoverFace = -1;
   private selectedFaces = new Set<number>();
   private stepFaces = new Set<number>();
-  private pulse: { faces: Map<number, number>; t0: number } | null = null;
+  private pulse: { faces: Map<number, number>; t0: number; rgb: readonly [number, number, number]; ms: number } | null = null;
+  /** Faces the hardware linter fails, and the ones of the finding in focus (glow stronger). */
+  private lintFaces = new Set<number>();
+  private lintFocus = new Set<number>();
 
   constructor() {
     this.clip = [this.plane];
@@ -269,7 +274,7 @@ export class PartView {
           "#include <begin_vertex>",
           "#include <begin_vertex>\n{ int fi = int(aFace + 0.5); int tw = textureSize(uTint, 0).x; vTint = texelFetch(uTint, ivec2(fi % tw, fi / tw), 0); }",
         );
-      // Mixed in after tone mapping so hover amber and selection cyan are the
+      // Mixed in after tone mapping so hover yellow and selection cobalt are the
       // exact interface colours whatever the lighting does.
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec4 vTint;")
@@ -304,8 +309,9 @@ export class PartView {
       vertexShader: CAP_VERTEX,
       fragmentShader: CAP_FRAGMENT,
       uniforms: {
-        uColor: { value: new Color(0xd69a3a) },
-        uHatch: { value: new Color(0x8a5a12) },
+        // The cut face is signal red with a darker hatch, like a section on a drawing.
+        uColor: { value: new Color(0xd42c16) },
+        uHatch: { value: new Color(0x7a170a) },
         uPixelRatio: { value: 1 },
       },
       side: DoubleSide,
@@ -324,9 +330,9 @@ export class PartView {
     this.cap.visible = false;
     // Leave the stencil clean for the next frame.
     this.cap.onAfterRender = (renderer: WebGLRenderer) => renderer.clearStencil();
-    this.capOutline = new FatLines({ color: 0x3a2606, width: 1.4, opacity: 0.95, renderOrder: ORDER.capOutline }, 256);
+    this.capOutline = new FatLines({ color: HEX.edgeDark, width: 1.6, opacity: 0.95, renderOrder: ORDER.capOutline }, 256);
 
-    this.group.add(this.cap, this.capOutline.object, ...this.selectedEdges.objects, ...this.hoverOutline.objects, ...this.stepOutline.objects, ...this.hoverEdge.objects);
+    this.group.add(this.cap, this.capOutline.object, ...this.lintEdges.objects, ...this.selectedEdges.objects, ...this.hoverOutline.objects, ...this.stepOutline.objects, ...this.hoverEdge.objects);
   }
 
   private makeTint(data: Uint8Array, rows: number): DataTexture {
@@ -360,6 +366,10 @@ export class PartView {
     this.stepOutline.set(null, []);
     this.stepFaces.clear();
     this.selectedEdges.set(null, []);
+    // Face numbers belong to the solid they were found on; the shell sends the new solid's findings next.
+    this.lintFaces.clear();
+    this.lintFocus.clear();
+    this.lintEdges.set(null, []);
     if (!g || g.triangles.length === 0) {
       this.geometry = null;
       this.applySection();
@@ -499,7 +509,7 @@ export class PartView {
     const g = this.geometry;
     const on = this.sectionAxis !== null && g !== null && this.solid !== null;
     const planes = on ? this.clip : null;
-    const mats = [this.material, this.sharpMaterial, this.smoothMaterial, this.ghostMaterial, ...this.hoverEdge.materials, ...this.hoverOutline.materials, ...this.stepOutline.materials, ...this.selectedEdges.materials];
+    const mats = [this.material, this.sharpMaterial, this.smoothMaterial, this.ghostMaterial, ...this.hoverEdge.materials, ...this.hoverOutline.materials, ...this.stepOutline.materials, ...this.selectedEdges.materials, ...this.lintEdges.materials];
     for (const m of mats) {
       if ((m.clippingPlanes === null) !== (planes === null)) m.needsUpdate = true;
       m.clippingPlanes = planes;
@@ -590,7 +600,9 @@ export class PartView {
         put(i, DEPTH_SHADE, 0.14 + 0.22 * Math.min(1, inset / span));
       });
     }
-    if (this.pulse) for (const [f, strength] of this.pulse.faces) put(f, RGB.accent, strength * this.pulseLevel);
+    // What the hardware linter fails glows red under hover and selection, so pointing at it still reads.
+    for (const f of this.lintFaces) put(f, RGB.lintBad, this.lintFocus.size ? (this.lintFocus.has(f) ? 0.72 : 0.3) : 0.55);
+    if (this.pulse) for (const [f, strength] of this.pulse.faces) put(f, this.pulse.rgb, strength * this.pulseLevel);
     for (const f of this.stepFaces) put(f, RGB.step, 0.5);
     if (!this.selectedFaces.has(this.hoverFace)) put(this.hoverFace, RGB.accent, 0.13);
     // Cyan and amber mix to a muddy green, so a selected face stays cyan under
@@ -630,17 +642,37 @@ export class PartView {
     this.selectedEdges.set(this.geometry, edges);
   }
 
-  /** Flash faces amber, fading back to metal. `faces` maps a face to its strength (0..1). */
-  startPulse(faces: Map<number, number>, now: number): void {
-    this.pulse = faces.size ? { faces, t0: now } : null;
+  /** Flash faces amber (or `rgb`), fading back to metal. `faces` maps a face to its strength (0..1). */
+  startPulse(faces: Map<number, number>, now: number, rgb: readonly [number, number, number] = RGB.accent, ms: number = SIZES.pulseMs): void {
+    this.pulse = faces.size ? { faces, t0: now, rgb, ms } : null;
     this.pulseLevel = 1;
     this.writeTint();
+  }
+
+  /**
+   * The hardware linter's findings on this solid: faces glow red, edges get a red outline. `focus`
+   * is the finding picked in the list: its faces glow stronger and the rest dim. Pass [] to clear.
+   */
+  setLint(faces: number[], edges: number[], focus: number[] = []): void {
+    const g = this.geometry;
+    const ok = (f: number) => !!g && Number.isInteger(f) && f >= 0 && f < g.faces.length;
+    this.lintFaces = new Set(faces.filter(ok));
+    this.lintFocus = new Set(focus.filter(ok));
+    this.lintEdges.set(g, g ? edges.filter((e) => Number.isInteger(e) && e >= 0 && e < g.edges.length) : []);
+    this.writeTint();
+  }
+
+  /** The part just became manufacturable: every face pulses emerald, then fades back to metal. */
+  passPulse(now: number): void {
+    const g = this.geometry;
+    if (!g) return;
+    this.startPulse(new Map(g.faces.map((_, i) => [i, 0.62])), now, RGB.lintGood, SIZES.passPulseMs);
   }
 
   /** Returns true while a pulse is still fading. */
   update(now: number): boolean {
     if (!this.pulse) return false;
-    const k = (now - this.pulse.t0) / SIZES.pulseMs;
+    const k = (now - this.pulse.t0) / this.pulse.ms;
     if (k >= 1) {
       this.pulse = null;
       this.pulseLevel = 0;
@@ -665,6 +697,6 @@ export class PartView {
     this.stencilFront.dispose();
     this.capMaterial.dispose();
     this.cap.geometry.dispose();
-    for (const l of [this.hoverEdge, this.hoverOutline, this.stepOutline, this.selectedEdges, this.capOutline]) l.dispose();
+    for (const l of [this.hoverEdge, this.hoverOutline, this.stepOutline, this.selectedEdges, this.lintEdges, this.capOutline]) l.dispose();
   }
 }

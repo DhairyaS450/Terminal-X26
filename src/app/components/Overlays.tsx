@@ -2,6 +2,7 @@
 // cheat sheet.
 
 import { act, sayText } from "../boot";
+import { loadDemoPart } from "../demo";
 import { Icon } from "../icons";
 import { FIRST_SENTENCE, PHRASES, STARTERS } from "../phrases";
 import { dismissToast, useApp } from "../store";
@@ -29,17 +30,24 @@ export function EmptyState() {
       <div className="empty-mic" aria-hidden="true">
         <span />
         <span />
-        <Icon name="mic" size={22} />
+        <Icon name="mic" size={44} />
       </div>
       <p className="empty-say">
         <span>Say</span> “{FIRST_SENTENCE}”
       </p>
       <p className="empty-sub">The mouse says where. Your voice says what, and how much.</p>
+      <button type="button" className="empty-demo" data-testid="empty-demo" onClick={() => void loadDemoPart()}>
+        <span className="empty-demo-dot" aria-hidden="true" />
+        <span>
+          <b>Load the demo bracket</b>
+          <small>Lint it for 3D print, laser or CNC, then say “fix it”. Alt+0</small>
+        </span>
+      </button>
       <div className="starters">
         {STARTERS.map((s) => (
           <button type="button" className="starter" key={s.label} data-testid="starter" onClick={() => sayText(s.text)}>
             <span className="starter-icon">
-              <Icon name={s.icon} size={18} />
+              <Icon name={s.icon} size={28} />
             </span>
             <span className="starter-text">
               <b>{s.label}</b>

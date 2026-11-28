@@ -9,6 +9,7 @@ import type {
   Anchor, BuildResult, EdgeMeta, EdgeRef, EdgeSel, ExportFormat, FaceMeta, FaceRef, Feature, HoleFeature, Kernel,
   PartGeometry, PocketFeature, RotateFeature, ScriptFeature, SlotFeature, StepStatus, Vec3, WallReport,
 } from "../core/types";
+import { standProblem, standProfile } from "../core/stand";
 import { ProfileError, toDXF } from "./dxf";
 
 type Solid = r.Shape3D;
@@ -317,6 +318,8 @@ interface Cutter {
   seat: Seat | null;
   /** A round hole, so its clearance to the face's edges can be checked exactly. */
   round: boolean;
+  /** A slot or pocket: points round its outline on the face, to check it stays on the part. */
+  outline?: Vec3[];
 }
 
 function cylinder(dia: number, depth: number, a: Anchor): Solid {
@@ -430,6 +433,16 @@ function checkLanding(shape: Solid, cutters: Cutter[], what: string): void {
     }
     if (off === cutters.length) throw new StepError("Those would all land off the part. Point at the part and say it again.");
     throw new StepError(`${off} of the ${cutters.length} ${what} would land off the part. Use a smaller spacing or fewer.`);
+  }
+  // A slot or pocket that runs past the edge leaves a notch nobody asked for.
+  const over = cutters.map((c) => overshoot(topo, c));
+  const past = over.filter((o) => o > 0.05).length;
+  if (past) {
+    for (const c of cutters) c.shape.delete();
+    const noun = what === "copies" ? "copy" : what.replace(/s$/, "");
+    const by = Math.max(...over);
+    if (cutters.length === 1) throw new StepError(`That ${noun} would run off the edge by ${Math.round(by * 10) / 10}. Point further in or make it smaller.`);
+    throw new StepError(`${past} of the ${cutters.length} ${what} would run off the edge. Use a smaller spacing or fewer.`);
   }
   const broken = cutters.filter((c) => c.round && roomOnFace(topo, c.seat!.index, c.seat!.p) < c.radius - 0.05).length;
   if (broken) {
@@ -546,11 +559,43 @@ function cuttersFor(shape: Solid, f: Cuttable, reach: number, shift: (a: Anchor)
   }
   const { a, seat: s } = place(f.at);
   if (f.kind === "slot") {
-    return [{ shape: prism(stadium(f.len, f.wid), a, f.ang, f.depth, reach), p: a.p, n: a.n, radius: Math.max(f.len, f.wid) / 2, seat: s, round: false }];
+    return [{ shape: prism(stadium(f.len, f.wid), a, f.ang, f.depth, reach), p: a.p, n: a.n, radius: Math.max(f.len, f.wid) / 2, seat: s, round: false, outline: outlineOf(a, f.ang, f.len, f.wid, f.wid / 2) }];
   }
   const rr = Math.min(f.r, f.w / 2 - 1e-3, f.h / 2 - 1e-3);
   const drawing = rr > 1e-3 ? r.drawRoundedRectangle(f.w, f.h, rr) : r.drawRoundedRectangle(f.w, f.h);
-  return [{ shape: prism(drawing, a, f.ang, f.depth, reach), p: a.p, n: a.n, radius: Math.hypot(f.w, f.h) / 2, seat: s, round: false }];
+  return [{ shape: prism(drawing, a, f.ang, f.depth, reach), p: a.p, n: a.n, radius: Math.hypot(f.w, f.h) / 2, seat: s, round: false, outline: outlineOf(a, f.ang, f.w, f.h, Math.max(0, rr)) }];
+}
+
+/** Points round a rounded rectangle (a slot is one with fully round ends), on the face, in world space. */
+function outlineOf(a: Anchor, angDeg: number, w: number, h: number, rad: number): Vec3[] {
+  const { u, v } = faceAxes(a.n);
+  const t = (angDeg * Math.PI) / 180;
+  const x = add(mul(u, Math.cos(t)), mul(v, Math.sin(t)));
+  const y = cross(a.n, x);
+  const rr = Math.min(rad, w / 2, h / 2);
+  const hx = w / 2 - rr;
+  const hy = h / 2 - rr;
+  const out: Vec3[] = [];
+  for (let k = 0; k < 16; k++) {
+    const q = (2 * Math.PI * k) / 16;
+    const cx = Math.cos(q) >= 0 ? hx : -hx;
+    const cy = Math.sin(q) >= 0 ? hy : -hy;
+    out.push(add(a.p, add(mul(x, cx + rr * Math.cos(q)), mul(y, cy + rr * Math.sin(q)))));
+  }
+  return out;
+}
+
+/** How far a slot or pocket runs past the edge of the face it sits on, in mm (0 when it stays on). */
+function overshoot(topo: Topo, c: Cutter): number {
+  if (!c.outline || !c.seat) return 0;
+  const fr = faceFrame(topo.infos[c.seat.index]);
+  let worst = 0;
+  for (const p of c.outline) {
+    const pu = dot(p, fr.u);
+    const pv = dot(p, fr.v);
+    worst = Math.max(worst, fr.uMin - pu, pu - fr.uMax, fr.vMin - pv, pv - fr.vMax);
+  }
+  return worst;
 }
 
 function seedAnchor(shape: Solid, f: Cuttable): Anchor {
@@ -782,6 +827,16 @@ function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature
     const solid = (profile.sketchOnPlane("XZ") as r.Sketch).extrude(f.w) as Solid;
     return { shape: solid.translate(-f.a / 2, f.w / 2, 0) };
   }
+  if (f.kind === "stand") {
+    const problem = standProblem(f);
+    if (problem) throw new StepError(problem);
+    // Mirrored, so the lip and the face the device leans on look toward +X, where the default view stands.
+    const [first, ...rest] = standProfile(f).map(([x, z]): [number, number] => [f.base - x, z]).reverse();
+    let pen = r.draw(first);
+    for (const p of rest) pen = pen.lineTo(p);
+    const solid = (pen.close().sketchOnPlane("XZ") as r.Sketch).extrude(f.w) as Solid;
+    return { shape: solid.translate(-f.base / 2, f.w / 2, 0) };
+  }
   if (!shape) throw new StepError("Start a part first.");
   const b = bounds(shape);
   const reach = dist(b.min, b.max) + 2;
@@ -908,6 +963,7 @@ function explain(e: unknown, f: Feature): string {
     case "plate":
     case "lbracket":
     case "disc":
+    case "stand":
       return "That size does not make a part. Try other numbers.";
     case "rotate":
       return "The part could not be turned that way.";
@@ -1080,7 +1136,7 @@ interface RawMesh {
 }
 
 /** Counts of what the mesher did, for tests and the speed bench. */
-export const kernelStats = { flatFaces: 0, fallbacks: 0 };
+export const kernelStats = { flatFaces: 0, fallbacks: 0, copiedWalls: 0 };
 
 /** A flat face with more holes than this is triangulated here instead of by the kernel. */
 const MANY_HOLES = 8;
@@ -1138,7 +1194,16 @@ function chain(polys: number[][]): number[] | null {
  * clipping does the same face in a few milliseconds, and because it only uses
  * the edge points the result meets the neighbouring faces exactly.
  */
-function flatFace(info: FaceInfo, area: number, loops: number[][]): { points: number[]; triangles: number[] } | null {
+/** The last face triangulated: the bottom of a plate is usually the top again, point for point, so its triangles can be reused. */
+interface FlatMemo {
+  xy: number[];
+  holes: number[];
+  tris: number[];
+}
+
+const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+function flatFace(info: FaceInfo, area: number, loops: number[][], memo?: { last: FlatMemo | null }): { points: number[]; triangles: number[] } | null {
   const { u, v } = faceAxes(info.n);
   const flat = (loop: number[]) => {
     const out: number[] = [];
@@ -1162,7 +1227,11 @@ function flatFace(info: FaceInfo, area: number, loops: number[][]): { points: nu
     for (const c of flats[i]) xy.push(c);
     for (const c of loops[i]) points.push(c);
   }
-  const tris = Earcut.triangulate(xy, holes, 2);
+  const __e = performance.now();
+  const last = memo?.last;
+  const tris = last && same(last.holes, holes) && same(last.xy, xy) ? [...last.tris] : Earcut.triangulate(xy, holes, 2);
+  if (memo) memo.last = { xy, holes, tris: [...tris] };
+  (globalThis as any).__perf?.("    earcut", performance.now() - __e);
   // Front faces wind anticlockwise seen from outside; the face axes are not always right-handed with the normal.
   const hand = dot(cross(u, v), info.n) < 0 ? -1 : 1;
   let covered = 0;
@@ -1208,26 +1277,142 @@ function crowdedFaces(topo: Topo): number[] {
   return out.length === topo.faces.length ? [] : out;
 }
 
-function meshOf(shape: Solid, topo: Topo, areas: number[], opts: MeshOptions): RawMesh {
+/** A hole wall that is the same as another one moved over: mesh one, copy it to the rest. */
+interface WallCopy {
+  /** The face whose triangles are copied. */
+  rep: number;
+  off: Vec3;
+  /** Each edge of this face and the matching edge of the one copied. */
+  edges: [number, number][];
+}
+
+const key6 = (x: number) => Math.round(x * 1e6);
+const vkey = (v: Vec3) => `${key6(v[0])},${key6(v[1])},${key6(v[2])}`;
+
+/**
+ * The round hole walls (or pins) between crowded faces that are exact
+ * translated copies of one another. The kernel spends most of a hole grid's
+ * meshing time on those walls, one after another, all alike; meshing one of
+ * each kind and moving copies into place gives the same triangles. A wall
+ * only counts when it is a full ring between two circles, both of whose other
+ * sides are crowded faces meshed here, so no face the kernel meshes shares an
+ * edge with a copy.
+ */
+function wallCopies(topo: Topo, isHeavy: Set<number>): Map<number, WallCopy> {
+  const out = new Map<number, WallCopy>();
+  const edgeFaces = new Map<number, number[]>();
+  topo.faceEdges.forEach((list, f) => {
+    for (const e of list) {
+      const at = edgeFaces.get(e);
+      if (at) at.push(f);
+      else edgeFaces.set(e, [f]);
+    }
+  });
+  const reps = new Map<string, { face: number; anchor: Vec3; rel: Map<string, number> }>();
+  topo.infos.forEach((info, i) => {
+    if (info.type !== "cylinder" || isHeavy.has(i)) return;
+    const list = topo.faceEdges[i];
+    if (list.length !== 3) return;
+    const circles = list.filter((e) => topo.metas[e].type === "circle" && topo.metas[e].closed && topo.metas[e].center && topo.metas[e].r);
+    const seams = list.filter((e) => topo.metas[e].type === "line" && topo.metas[e].seam);
+    if (circles.length !== 2 || seams.length !== 1) return;
+    for (const e of circles) {
+      const others = (edgeFaces.get(e) ?? []).filter((f) => f !== i);
+      if (others.length !== 1 || !isHeavy.has(others[0])) return;
+    }
+    const [c1, c2] = circles.map((e) => topo.metas[e].center!).sort((a, b) => key6(a[0]) - key6(b[0]) || key6(a[1]) - key6(b[1]) || key6(a[2]) - key6(b[2]));
+    const anchor = c1;
+    const rel = new Map<string, number>();
+    for (const e of list) {
+      const m = topo.metas[e];
+      rel.set(`${m.type}:${vkey(sub(m.type === "circle" ? m.center! : m.mid, anchor))}:${key6(m.r ?? 0)}`, e);
+    }
+    if (rel.size !== 3) return;
+    const sig = `${info.geom}|${vkey(sub(c2, c1))}|${vkey(info.n)}|${vkey(sub(info.p, anchor))}|${[...rel.keys()].sort().join("|")}`;
+    const rep = reps.get(sig);
+    if (!rep) {
+      reps.set(sig, { face: i, anchor, rel });
+      return;
+    }
+    const edges: [number, number][] = [];
+    for (const [k, e] of rel) edges.push([e, rep.rel.get(k)!]);
+    out.set(i, { rep: rep.face, off: sub(anchor, rep.anchor), edges });
+  });
+  return out;
+}
+
+function meshOf(shape: Solid, topo: Topo, areaOf: (face: number) => number, opts: MeshOptions): RawMesh {
   const oc = r.getOC();
   const heavy = crowdedFaces(topo);
   if (!heavy.length) return wholeMesh(shape, topo, opts);
 
   const isHeavy = new Set(heavy);
+  const copies = wallCopies(topo, isHeavy);
   const builder = new oc.TopoDS_Builder();
   const compound = new oc.TopoDS_Compound();
   builder.MakeCompound(compound);
   topo.faces.forEach((f, i) => {
-    if (!isHeavy.has(i)) builder.Add(compound, f.wrapped);
+    if (!isHeavy.has(i) && !copies.has(i)) builder.Add(compound, f.wrapped);
   });
   builder.delete();
+  const __t0 = performance.now();
   const base = wholeMesh(r.cast(compound), topo, opts);
+  (globalThis as any).__perf?.("  wholeMesh(rest)", performance.now() - __t0);
+  const __t1 = performance.now();
 
   // Every edge's points, by edge index: from the kernel where a meshed face touches it, sampled where none does.
   const polys = new Map<number, number[]>();
-  for (const g of base.edgeGroups) if (g.edge >= 0 && !polys.has(g.edge)) polys.set(g.edge, polyline(base.lines, g.start, g.count));
+  const lineGroup = new Map<number, { start: number; count: number }>();
+  for (const g of base.edgeGroups) {
+    if (g.edge < 0 || polys.has(g.edge)) continue;
+    polys.set(g.edge, polyline(base.lines, g.start, g.count));
+    lineGroup.set(g.edge, g);
+  }
   const extraLines: number[] = [];
   const extraGroups: RawMesh["edgeGroups"] = [];
+
+  const vertices: number[] = [];
+  const normals: number[] = [];
+  const triangles: number[] = [];
+  const groups: RawMesh["faceGroups"] = [];
+  const offset = base.vertices.length / 3;
+
+  // The copied hole walls: their triangles, and their edges' points, which the crowded faces then use for their hole outlines.
+  if (copies.size) {
+    const faceGroup = new Map<number, { start: number; count: number }>();
+    for (const g of base.faceGroups) if (g.face >= 0 && !faceGroup.has(g.face)) faceGroup.set(g.face, g);
+    for (const [i, c] of copies) {
+      const g = faceGroup.get(c.rep);
+      if (!g || c.edges.some(([, e]) => !polys.has(e) || !lineGroup.has(e))) {
+        kernelStats.fallbacks += 1;
+        return wholeMesh(shape, topo, opts);
+      }
+      let lo = Infinity;
+      let hi = -1;
+      for (let k = g.start; k < g.start + g.count; k++) {
+        lo = Math.min(lo, base.triangles[k]);
+        hi = Math.max(hi, base.triangles[k]);
+      }
+      const first = offset + vertices.length / 3;
+      for (let v = lo; v <= hi; v++) {
+        for (let k = 0; k < 3; k++) {
+          vertices.push(base.vertices[v * 3 + k] + c.off[k]);
+          normals.push(base.normals[v * 3 + k]);
+        }
+      }
+      groups.push({ start: base.triangles.length + triangles.length, count: g.count, face: i });
+      for (let k = g.start; k < g.start + g.count; k++) triangles.push(first + base.triangles[k] - lo);
+      for (const [mine, theirs] of c.edges) {
+        const src = polys.get(theirs)!;
+        polys.set(mine, src.map((x, k) => x + c.off[k % 3]));
+        const lg = lineGroup.get(theirs)!;
+        const start = base.lines.length / 3 + extraLines.length / 3;
+        for (let k = lg.start * 3; k < (lg.start + lg.count) * 3; k++) extraLines.push(base.lines[k] + c.off[k % 3]);
+        extraGroups.push({ start, count: lg.count, edge: mine });
+      }
+      kernelStats.copiedWalls += 1;
+    }
+  }
   const pointsOf = (edge: number): number[] => {
     let p = polys.get(edge);
     if (!p) {
@@ -1240,17 +1425,14 @@ function meshOf(shape: Solid, topo: Topo, areas: number[], opts: MeshOptions): R
     return p;
   };
 
-  const vertices: number[] = [];
-  const normals: number[] = [];
-  const triangles: number[] = [];
-  const groups: RawMesh["faceGroups"] = [];
-  const offset = base.vertices.length / 3;
+  (globalThis as any).__perf?.("  copies", performance.now() - __t1);
+  const memo: { last: FlatMemo | null } = { last: null };
   for (const i of heavy) {
     const info = topo.infos[i];
     const loops = lookAt(distinct(info.face.wrapped, "wire"), (wires) =>
       wires.map((wire) => chain(lookAt(distinct(wire, "edge"), (edges) => edges.map((e) => topo.find(e)).map((i) => (i < 0 ? [] : pointsOf(i)))))),
     );
-    const flat = loops.every((l): l is number[] => l !== null) ? flatFace(info, areas[i], loops) : null;
+    const flat = loops.every((l): l is number[] => l !== null) ? flatFace(info, areaOf(i), loops, memo) : null;
     // Anything odd about the face and the kernel meshes the whole part its own way, slower but sure.
     if (!flat) {
       kernelStats.fallbacks += 1;
@@ -1266,6 +1448,7 @@ function meshOf(shape: Solid, topo: Topo, areas: number[], opts: MeshOptions): R
     for (const t of flat.triangles) triangles.push(first + t);
   }
 
+  (globalThis as any).__perf?.("  heavy faces", performance.now() - __t1);
   const join = (a: Float32Array, b: number[]) => {
     const out = new Float32Array(a.length + b.length);
     out.set(a);
@@ -1293,20 +1476,27 @@ function stlBytes(m: RawMesh): Uint8Array {
   out.set(new TextEncoder().encode("Spoken Parts"));
   const view = new DataView(out.buffer);
   view.setUint32(80, count, true);
+  const v = m.vertices;
+  const tri = m.triangles;
   let o = 84;
-  for (let t = 0; t < m.triangles.length; t += 3) {
-    const [a, b, c] = [m.triangles[t] * 3, m.triangles[t + 1] * 3, m.triangles[t + 2] * 3];
-    const v = m.vertices;
-    const n = unit(cross([v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2]], [v[c] - v[a], v[c + 1] - v[a + 1], v[c + 2] - v[a + 2]]));
-    for (const x of n) {
-      view.setFloat32(o, x, true);
-      o += 4;
-    }
+  for (let t = 0; t < tri.length; t += 3) {
+    const a = tri[t] * 3;
+    const b = tri[t + 1] * 3;
+    const c = tri[t + 2] * 3;
+    const ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2];
+    const wx = v[c] - v[a], wy = v[c + 1] - v[a + 1], wz = v[c + 2] - v[a + 2];
+    const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const l = Math.hypot(nx, ny, nz);
+    const k = l < 1e-12 ? 0 : 1 / l;
+    view.setFloat32(o, nx * k, true);
+    view.setFloat32(o + 4, ny * k, true);
+    view.setFloat32(o + 8, nz * k, true);
+    o += 12;
     for (const i of [a, b, c]) {
-      for (let k = 0; k < 3; k++) {
-        view.setFloat32(o, v[i + k], true);
-        o += 4;
-      }
+      view.setFloat32(o, v[i], true);
+      view.setFloat32(o + 4, v[i + 1], true);
+      view.setFloat32(o + 8, v[i + 2], true);
+      o += 12;
     }
     o += 2;
   }
@@ -1331,7 +1521,7 @@ function faceMass(face: r.Face): { area: number; c: Vec3 } {
 function analyze(shape: Solid): PartGeometry {
   const topo = topoOf(shape);
   const masses = topo.faces.map(faceMass);
-  const mesh = meshOf(shape, topo, masses.map((m) => m.area), MESH);
+  const mesh = meshOf(shape, topo, (i) => masses[i].area, MESH);
   const faceMetas: FaceMeta[] = topo.infos.map((f, i) => ({
     type: f.type,
     n: f.n,
@@ -1471,7 +1661,7 @@ export class KernelCore implements Kernel {
     const { shape } = this.solve(features);
     if (!shape) return null;
     const topo = topoOf(shape);
-    const m = meshOf(shape, topo, topo.faces.map((f) => faceMass(f).area), COARSE);
+    const m = meshOf(shape, topo, (i) => faceMass(topo.faces[i]).area, COARSE);
     const hit = thinnestSection(m.vertices, m.triangles);
     if (!hit) return null;
     return { min: hit.min, from: hit.from, to: hit.to, at: mul(add(hit.from, hit.to), 0.5) };
@@ -1491,10 +1681,23 @@ export class KernelCore implements Kernel {
   private async write(shape: Solid, format: ExportFormat): Promise<Uint8Array> {
     if (format === "stl") {
       // A plate full of holes takes the kernel's own STL writer many seconds, all of it in two faces.
+      const T = (globalThis as any).__perf as ((k: string, ms: number) => void) | undefined;
+      let t0 = performance.now();
       const topo = topoOf(shape);
+      T?.("topo", performance.now() - t0);
+      t0 = performance.now();
       if (crowdedFaces(topo).length) {
-        const m = meshOf(shape, topo, topo.faces.map((f) => faceMass(f).area), FINE);
-        if (m.mixed) return stlBytes(m);
+        T?.("crowded", performance.now() - t0);
+        t0 = performance.now();
+        const areas = (i: number) => faceMass(topo.faces[i]).area;
+        T?.("areas", performance.now() - t0);
+        t0 = performance.now();
+        const m = meshOf(shape, topo, areas, FINE);
+        T?.("mesh", performance.now() - t0);
+        t0 = performance.now();
+        const out = stlBytes(m);
+        T?.("stlBytes", performance.now() - t0);
+        if (m.mixed) return out;
       }
       return new Uint8Array(await shape.blobSTL({ binary: true, tolerance: FINE.tolerance, angularTolerance: FINE.angularTolerance }).arrayBuffer());
     }

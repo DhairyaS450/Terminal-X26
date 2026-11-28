@@ -73,6 +73,29 @@ export interface DiscFeature extends FeatureBase {
   t: number;
 }
 
+/**
+ * A desk stand for a phone or tablet: a base on the desk, a short lip at the
+ * front, and a back rest that leans away from it. One side profile, pushed
+ * out to the width. The device sits in the gap between the lip and the rest.
+ */
+export interface StandFeature extends FeatureBase {
+  kind: "stand";
+  /** Width along Y: a little wider than the device. */
+  w: number;
+  /** How deep the base is on the desk, along X ("length"). */
+  base: number;
+  /** Length of the back rest, measured up its slope ("height"). */
+  h: number;
+  /** How far the rest leans back, in degrees up from the desk: 90 is upright. */
+  ang: number;
+  /** Height of the front lip above the base. */
+  lip: number;
+  /** Gap between the lip and the rest: the device's thickness plus its case. */
+  gap: number;
+  /** Wall thickness of base, lip and rest. */
+  t: number;
+}
+
 export interface ExtrudeFeature extends FeatureBase {
   kind: "extrude";
   face: FaceRef;
@@ -214,6 +237,7 @@ export type Feature =
   | PlateFeature
   | BracketFeature
   | DiscFeature
+  | StandFeature
   | ExtrudeFeature
   | HoleFeature
   | SlotFeature
@@ -267,19 +291,81 @@ export interface OnIds {
 export type OrbitDir = "left" | "right" | "up" | "down";
 
 export type ViewName = "top" | "bottom" | "front" | "back" | "left" | "right" | "iso" | "flip" | "fit";
-export type InspectQuestion = "mass" | "size" | "fit" | "wall" | "volume" | "holes" | "summary";
+export type InspectQuestion = "mass" | "size" | "fit" | "wall" | "volume" | "holes" | "summary" | "parameters";
 export type ExportFormat = "stl" | "step" | "dxf";
-export type BaseDim = "length" | "width" | "thickness" | "height" | "diameter";
+export type BaseDim = "length" | "width" | "thickness" | "height" | "diameter" | "angle" | "lip" | "gap";
+
+/** How the part will be made. Each one has its own limits (src/core/dfm.ts). */
+export type Process = "fdm" | "laser" | "cnc";
+
+export type IssueRule =
+  | "tip_over"
+  | "flex"
+  | "load"
+  | "thin_wall"
+  | "hole_edge"
+  /** A fastener hole cut to its nominal size: no bolt clearance (printing) or kerf allowance (laser). */
+  | "hole_fit"
+  | "small_hole"
+  | "sharp_corner"
+  | "narrow_slot"
+  | "overhang"
+  | "bed_fit"
+  | "flat_only";
+
+/** A one-phrase repair: commands that run through the same path as speech, so undo works. */
+export interface IssueFix {
+  /** Button text: "Lengthen the base to 115". */
+  label: string;
+  commands: Command[];
+}
+
+/** Something about the design that physics or the workshop will not forgive. */
+export interface DesignIssue {
+  /** Stable for the same problem on the same step, so the list does not flicker. */
+  id: string;
+  rule: IssueRule;
+  /** error: it will fail. warn: it will probably disappoint. info: worth knowing. */
+  severity: "error" | "warn" | "info";
+  /** "physics" (it tips, bends, breaks) or "making" (the process cannot do it). */
+  group: "physics" | "making";
+  /** Short: "Tips over at a light tap". */
+  title: string;
+  /** One sentence, safe to read aloud: what is wrong and by how much. */
+  say: string;
+  /** Measured against allowed: "0.4 N to tip · needs 1.5 N". */
+  detail: string;
+  /** 1-based step that causes it, when one does. */
+  step?: number;
+  /** Where to point on the part. */
+  at?: Vec3;
+  from?: Vec3;
+  to?: Vec3;
+  fix?: IssueFix;
+  /** The hardware linter's rule code ("MIN_WALL_THICKNESS"), for findings that came from it. */
+  code?: string;
+  /** Faces and edges of the current solid the finding is about: they glow red in the viewport. */
+  faces?: number[];
+  edges?: number[];
+  /** Feature id of the step it is about. */
+  feature?: string;
+}
 
 export type Command =
   | {
       type: "create";
-      shape: "plate" | "lbracket" | "disc";
+      shape: "plate" | "lbracket" | "disc" | "stand";
       length?: number;
       width?: number;
       thickness?: number;
       height?: number;
       diameter?: number;
+      /** Stand only: lean of the back rest in degrees, lip height, and the gap the device sits in. */
+      angle?: number;
+      lip?: number;
+      gap?: number;
+      /** Stand only: what it holds, which sets the default sizes. */
+      device?: "phone" | "tablet";
       holes?: { count?: number; spec?: string; dia?: number };
     }
   /** `these`: the sentence said these/those, so a selected face wins over the face under the cursor. */
@@ -305,15 +391,33 @@ export type Command =
   | { type: "pattern"; nx: number; ny: number; dx?: number; dy?: number; target?: FeatureTarget }
   | { type: "cpattern"; n: number; target?: FeatureTarget }
   /** `these: false`: the sentence said this/that, so the edge or face under the cursor wins over a selection. */
-  | { type: "fillet"; r: number; edges: EdgeTarget; these?: boolean; aim?: OnIds }
+  /** `auto`: no size was said ("round off the corners a bit"): the session picks one, or grows the fillet already there. */
+  | { type: "fillet"; r: number; edges: EdgeTarget; these?: boolean; auto?: boolean; aim?: OnIds }
   | { type: "chamfer"; d: number; edges: EdgeTarget; these?: boolean; aim?: OnIds }
   | { type: "kit"; what: "grid" | "nema17" | "nema23"; kit?: string; where: Where; face?: FaceTarget; aim?: OnIds }
-  /** `scriptParam`: the name of a number in a script step's params. */
-  | { type: "edit"; target: FeatureTarget; param?: string; value?: number; delta?: number; spec?: string; scriptParam?: string }
-  | { type: "resize"; dim: BaseDim; value?: number; delta?: number }
+  /**
+   * `dir`: "make that hole bigger" with no number: +1 is bigger, -1 smaller; the session picks the step and says the new size.
+   * `big`: "a lot bigger", "much deeper": a clearly bigger step than plain "bigger".
+   * `fit`: change a hole to clearance, close or tapped at the same screw size. `csink` / `cbore`: give a hole that head.
+   * `scriptParam`: the name of a number in a script step's params.
+   */
+  | { type: "edit"; target: FeatureTarget; param?: string; value?: number; delta?: number; spec?: string; dir?: 1 | -1; big?: boolean; fit?: HoleFit; csink?: boolean; cbore?: boolean; scriptParam?: string }
+  /** `dir`: "make it thicker" with no number: +1 grows, -1 shrinks; the session picks the step and says the new size. */
+  /** `big`: "a lot thicker": a clearly bigger step. `times`: "twice as thick", "half as long". */
+  | { type: "resize"; dim: BaseDim; value?: number; delta?: number; dir?: 1 | -1; big?: boolean; times?: number }
+  /** "Another one here", "one more", "same again": the newest hole, slot, pocket or kit step again, at `where` (default: the pointer). */
+  | { type: "repeat"; where?: Where }
+  /**
+   * The parts shelf. Starting a new part never throws the old one away: it is kept on the shelf.
+   * open: part number `n` (1-based); next/prev: step along the shelf; delete: part `n`, or the open one; list: say what is on the shelf.
+   */
+  | { type: "part"; op: "open" | "next" | "prev" | "delete" | "list"; n?: number; kind?: "plate" | "lbracket" | "disc" | "stand" }
   | { type: "delete"; target: FeatureTarget }
-  /** "raise" and "lower" move along Z; only an object made by a script can go up or down. */
-  | { type: "move"; target: FeatureTarget; dir: "left" | "right" | "up" | "down" | "raise" | "lower"; dist: number }
+  /**
+   * "raise" and "lower" move along Z; only an object made by a script can go up or down.
+   * `to`: "move that hole here": to a place instead of by a distance (dir and dist are then unused).
+   */
+  | { type: "move"; target: FeatureTarget; dir: "left" | "right" | "up" | "down" | "raise" | "lower"; dist: number; to?: Where }
   /** A mirrored copy of an object made by a script, across the middle of the part. */
   | { type: "mirror"; axis: "x" | "y"; target?: FeatureTarget }
   /**
@@ -332,7 +436,10 @@ export type Command =
   | { type: "spin"; on: boolean }
   /** Turn the camera around the part. `dir` is the way the part turns on screen; `deg` defaults to 45. */
   | { type: "orbit"; dir: OrbitDir; deg?: number }
-  | { type: "inspect"; q: InspectQuestion; material?: string; bed?: number[] }
+  /**
+   * `about` narrows a summary: the material, the kit, the steps, one step (`step`), how many of a `kind`, or the hole meant.
+   */
+  | { type: "inspect"; q: InspectQuestion; material?: string; bed?: number[]; about?: "material" | "kit" | "steps" | "step" | "count" | "hole"; step?: number; kind?: FeatureKind }
   | { type: "material"; material: string }
   | { type: "kitset"; kit: string }
   | { type: "export"; formats: ExportFormat[]; send?: string }
@@ -342,7 +449,25 @@ export type Command =
   /** The part in numbers: steps with their values, faces and edges with indices to aim at. */
   | { type: "scene" }
   /** Add a step made by a replicad script (see ScriptFeature). `where` places `at`. */
-  | { type: "script"; code: string; name?: string; params?: Record<string, number>; where?: Where; aim?: OnIds; mode?: ScriptMode; step?: number };
+  | { type: "script"; code: string; name?: string; params?: Record<string, number>; where?: Where; aim?: OnIds; mode?: ScriptMode; step?: number }
+  /** Run the design checks (physics and the chosen way of making it) and say what is wrong. */
+  | { type: "check"; process?: Process }
+  /**
+   * Repair what the checks found: one rule, the worst one (default), or everything that has a repair.
+   * `process`: switch to that way of making it first ("fix it for laser cutting"); that is Auto-Fix, so it repairs everything.
+   */
+  | { type: "fix"; rule?: IssueRule; all?: boolean; process?: Process }
+  /** Choose how the part will be made; the checks follow. */
+  | { type: "process"; process: Process }
+  /** Set one named parameter ("angle", "hole1_diameter") to a value, or nudge it. */
+  | { type: "param"; name: string; value?: number; delta?: number }
+  /**
+   * Bring in a part that was worked out somewhere else (a drawing turned into steps).
+   * It becomes a new part on the shelf, with every step editable.
+   */
+  | { type: "adopt"; features: Feature[]; name?: string; note?: string }
+  /** Take a picture of the part as it is on screen, after moving the camera to the named view when there is one. */
+  | { type: "snapshot"; view?: ViewName };
 
 export type CommandType = Command["type"];
 
@@ -470,4 +595,6 @@ export interface ExecResult {
   effects?: UiEffect[];
   files?: ExportedFile[];
   data?: Record<string, unknown>;
+  /** A design problem this change brought in, in one sentence ("Heads up: ..."). */
+  alert?: string;
 }

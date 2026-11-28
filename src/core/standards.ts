@@ -43,6 +43,20 @@ export function holeDiameter(spec: string, fit: HoleFit = "clearance"): number |
   return row ? row[fit] : null;
 }
 
+/**
+ * The next metric size up (dir 1) or down (dir -1) from a hole: from its own
+ * screw size when it has one, else from its diameter against the table at
+ * the same fit. Null when there is no size that way.
+ */
+export function nextMetric(hole: { dia: number; spec?: string; fit?: HoleFit }, dir: 1 | -1): string | null {
+  const keys = Object.keys(METRIC);
+  if (hole.spec && METRIC[hole.spec]) return keys[keys.indexOf(hole.spec) + dir] ?? null;
+  const fit = hole.fit ?? "clearance";
+  const sized = keys.map((k) => ({ k, d: METRIC[k][fit] }));
+  if (dir > 0) return sized.find((s) => s.d > hole.dia + 0.05)?.k ?? null;
+  return [...sized].reverse().find((s) => s.d < hole.dia - 0.05)?.k ?? null;
+}
+
 export function counterbore(spec: string): { dia: number; depth: number } | null {
   const row = METRIC[spec];
   return row ? { dia: row.cbore[0], depth: row.cbore[1] } : null;
@@ -59,24 +73,28 @@ export interface Material {
   name: string;
   /** g/cm^3 */
   density: number;
+  /** Stress it takes before it stays bent or snaps, MPa. Printed plastics: across the layers, the weak way. */
+  strength: number;
+  /** Stiffness (Young's modulus), MPa. */
+  modulus: number;
   aliases: string[];
 }
 
 export const MATERIALS: Material[] = [
-  { key: "aluminium", name: "Aluminium 6061", density: 2.7, aliases: ["aluminium", "aluminum", "6061", "alu", "ali"] },
-  { key: "steel", name: "Mild steel", density: 7.85, aliases: ["steel", "mild steel"] },
-  { key: "stainless", name: "Stainless 304", density: 8.0, aliases: ["stainless", "stainless steel", "304"] },
-  { key: "brass", name: "Brass", density: 8.5, aliases: ["brass"] },
-  { key: "titanium", name: "Titanium Gr5", density: 4.43, aliases: ["titanium"] },
-  { key: "pla", name: "PLA", density: 1.24, aliases: ["pla", "p l a"] },
-  { key: "petg", name: "PETG", density: 1.27, aliases: ["petg", "p e t g"] },
-  { key: "abs", name: "ABS", density: 1.04, aliases: ["abs", "a b s"] },
-  { key: "nylon", name: "Nylon", density: 1.14, aliases: ["nylon"] },
-  { key: "polycarbonate", name: "Polycarbonate", density: 1.2, aliases: ["polycarbonate", "polycarb", "lexan"] },
-  { key: "acrylic", name: "Acrylic", density: 1.18, aliases: ["acrylic", "plexiglass", "perspex"] },
-  { key: "delrin", name: "Delrin (acetal)", density: 1.41, aliases: ["delrin", "acetal"] },
-  { key: "carbon", name: "Carbon fibre plate", density: 1.55, aliases: ["carbon fibre", "carbon fiber", "carbon"] },
-  { key: "plywood", name: "Birch plywood", density: 0.68, aliases: ["plywood", "wood", "birch"] },
+  { key: "aluminium", name: "Aluminium 6061", density: 2.7, strength: 240, modulus: 69000, aliases: ["aluminium", "aluminum", "6061", "alu", "ali"] },
+  { key: "steel", name: "Mild steel", density: 7.85, strength: 250, modulus: 200000, aliases: ["steel", "mild steel"] },
+  { key: "stainless", name: "Stainless 304", density: 8.0, strength: 215, modulus: 193000, aliases: ["stainless", "stainless steel", "304"] },
+  { key: "brass", name: "Brass", density: 8.5, strength: 200, modulus: 100000, aliases: ["brass"] },
+  { key: "titanium", name: "Titanium Gr5", density: 4.43, strength: 880, modulus: 114000, aliases: ["titanium"] },
+  { key: "pla", name: "PLA", density: 1.24, strength: 35, modulus: 3000, aliases: ["pla", "p l a", "plastic", "printed plastic"] },
+  { key: "petg", name: "PETG", density: 1.27, strength: 32, modulus: 2000, aliases: ["petg", "p e t g"] },
+  { key: "abs", name: "ABS", density: 1.04, strength: 28, modulus: 2100, aliases: ["abs", "a b s"] },
+  { key: "nylon", name: "Nylon", density: 1.14, strength: 45, modulus: 1700, aliases: ["nylon"] },
+  { key: "polycarbonate", name: "Polycarbonate", density: 1.2, strength: 60, modulus: 2300, aliases: ["polycarbonate", "polycarb", "lexan"] },
+  { key: "acrylic", name: "Acrylic", density: 1.18, strength: 65, modulus: 3000, aliases: ["acrylic", "plexiglass", "perspex"] },
+  { key: "delrin", name: "Delrin (acetal)", density: 1.41, strength: 65, modulus: 2900, aliases: ["delrin", "acetal"] },
+  { key: "carbon", name: "Carbon fibre plate", density: 1.55, strength: 500, modulus: 60000, aliases: ["carbon fibre", "carbon fiber", "carbon"] },
+  { key: "plywood", name: "Birch plywood", density: 0.68, strength: 40, modulus: 9000, aliases: ["plywood", "wood", "birch"] },
 ];
 
 export function findMaterial(text: string | undefined): Material | null {

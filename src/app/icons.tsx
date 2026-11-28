@@ -1,5 +1,5 @@
-// One small icon set, drawn on a 16 px grid with a 1.5 px stroke so every
-// glyph in the shell has the same weight.
+// One small icon set, drawn on a 16 px grid with a 1.6 px stroke and square
+// caps so every glyph in the shell has the same weight and the same edges.
 
 import type { ReactNode } from "react";
 
@@ -180,6 +180,12 @@ const ICONS = {
     </>
   ),
   sparkle: <path d="m8 2 1.45 4.55L14 8l-4.55 1.45L8 14l-1.45-4.55L2 8l4.55-1.45Z" />,
+  say: (
+    <>
+      <path d="M2.5 2.75h11v8H7.5l-3 2.5v-2.5h-2Z" />
+      <path d="M5.5 6h5M5.5 8.25h3" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;
@@ -197,9 +203,9 @@ export function Icon({ name, size = 16, className }: { name: IconName; size?: nu
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeWidth="1.6"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
       aria-hidden="true"
       focusable="false"
     >
@@ -208,12 +214,13 @@ export function Icon({ name, size = 16, className }: { name: IconName; size?: nu
   );
 }
 
-/** The wordmark glyph: a sound wave that settles into a plate edge. */
-export function Mark({ size = 20 }: { size?: number }) {
+/** The wordmark glyph: an ink square holding the voice (red circle) and a plate edge (yellow bar). */
+export function Mark({ size = 30 }: { size?: number }) {
   return (
-    <svg className="mark" width={size} height={size} viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
-      <rect x="0.75" y="0.75" width="18.5" height="18.5" rx="5.25" fill="#ffb020" fillOpacity="0.12" stroke="#ffb020" strokeOpacity="0.5" strokeWidth="1" />
-      <path d="M5 10v0M7.5 7.5v5M10 5v10M12.5 7.5v5M15 10v0" stroke="#ffb020" strokeWidth="1.6" strokeLinecap="round" />
+    <svg className="mark" width={size} height={size} viewBox="0 0 30 30" aria-hidden="true" focusable="false">
+      <rect width="30" height="30" fill="#151515" />
+      <circle cx="11" cy="19" r="7" fill="#d42c16" />
+      <rect x="19" y="6" width="5" height="18" fill="#ffc21a" />
     </svg>
   );
 }

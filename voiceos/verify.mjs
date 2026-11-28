@@ -554,8 +554,10 @@ async function main() {
         } else if (sent[0].usePointerMark !== true) problems.push("the exec does not ask for the pointer snapshot (usePointerMark)");
         else if (typeof sent[0].requestId !== "string" || sent[0].requestId.length < 8) problems.push("the exec carries no requestId, so a retry could run it twice");
         // The stand-in hub sends its own card only for inspect; everywhere else the server builds one of the expected size.
-        if (mt.name !== "inspect_part" && Array.isArray(blocks) && blocks.length !== fixture.expectedGlanceBlocks) problems.push(`built ${blocks.length} glance blocks, the fixture expects ${fixture.expectedGlanceBlocks}`);
-        if (mt.name === "inspect_part" && Array.isArray(blocks) && blocks[1]?.type !== "stats") problems.push("the app's own card was not passed through");
+        // list_parameters is an inspect too (q "parameters"), so it also gets the stand-in hub's own card.
+        const inspects = mt.name === "inspect_part" || mt.name === "list_parameters";
+        if (!inspects && Array.isArray(blocks) && blocks.length !== fixture.expectedGlanceBlocks) problems.push(`built ${blocks.length} glance blocks, the fixture expects ${fixture.expectedGlanceBlocks}`);
+        if (inspects && Array.isArray(blocks) && blocks[1]?.type !== "stats") problems.push("the app's own card was not passed through");
       } else if (Array.isArray(blocks) && blocks.length !== fixture.expectedGlanceBlocks) {
         note(`${mt.name}: ${blocks.length} glance blocks (the fixture expects ${fixture.expectedGlanceBlocks} when the server builds the card itself)`);
       }

@@ -21,6 +21,7 @@ const CHROME: { selector: string; side: Side }[] = [
   { selector: ".command-card", side: "bottom" },
   { selector: ".sheet", side: "right" },
   { selector: ".hud", side: "corner" },
+  { selector: ".lint", side: "corner" },
   { selector: ".result-card", side: "corner" },
 ];
 

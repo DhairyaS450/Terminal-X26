@@ -13,9 +13,11 @@
 //      "mirror it") are refused rather than approximated.
 
 import { num, wordsToDigits } from "./numbers";
+import { findProcess } from "./dfm";
 import { findKit, findMaterial, KITS, MATERIALS, METRIC } from "./standards";
 import type {
   BaseDim,
+  IssueRule,
   Command,
   EdgeTarget,
   ExportFormat,
@@ -23,6 +25,7 @@ import type {
   FeatureKind,
   FeatureTarget,
   HoleFit,
+  Process,
   ViewName,
   Where,
 } from "./types";
@@ -33,7 +36,26 @@ export interface ParseResult {
   normalized: string;
   /** When ok is false: what was missing, phrased as a prompt. */
   hint?: string;
+  /**
+   * Lenient mode only: the sentence as it was understood, in plain words, when the
+   * words had to be repaired first ("startup plate" heard for "start a plate").
+   * Unset when the words were taken as said.
+   */
+  heardAs?: string;
 }
+
+export interface ParseOptions {
+  /**
+   * The person is clearly talking to the app (typing or dictating into its command
+   * bar, or the tab has focus): forgive misheard, dropped, merged and extra words,
+   * and take short phrases ("again", "make it bigger") that could mean anything elsewhere.
+   * Strict (the default) is the gate for sentences that may not be meant for the app.
+   */
+  lenient?: boolean;
+}
+
+/** Set for the length of one lenient parse. parse() is synchronous, so a module flag is enough. */
+let LENIENT = false;
 
 /** A number that is not the tail of a word such as "m4" or "nema17". */
 const N = String.raw`(?<![a-z\d.])(-?\d+(?:\.\d+)?)(?![a-z\d])`;
@@ -95,7 +117,10 @@ const WORD_FIXES: Fix[] = [
   [/\biso metric\b/g, "isometric"],
   [/\bcentre/g, "center"],
   [/\balumin(?:i)?um\b/g, "aluminium"],
-  [/\bgo ?b(?:u)?ild(?:a|er)\b|\bgo build a\b/g, "gobilda"],
+  // "go build a plate" is a request to build one, not the goBILDA kit.
+  [/\bgo ?b(?:u)?ild(?:a|er)\b(?! (?:new )?(?:plate|lbracket|bracket|disc|disk|sheet|panel)\b)|\bgo build a\b(?! (?:new )?(?:plate|lbracket|bracket|disc|disk|sheet|panel|hole|slot|pocket)\b)/g, "gobilda"],
+  // "one more hole here" is another hole; "one more" alone is the repeat command.
+  [/\bone more (?=(?:holes?|slots?|pockets?|cutouts?|windows?)\b)/g, "another "],
   // counts
   [/\btwice\b/g, "2 times"],
   [/\bonce\b/g, "1 times"],
@@ -115,6 +140,12 @@ const WORD_FIXES: Fix[] = [
   // Judges' phrasings: "a hole over here", "cut a hole here".
   [/\bover (here|there)\b/g, "$1"],
   [/\bcut (an?|another|one|some) (holes?)\b/g, "drill $1 $2"],
+  // "change the thickness two 5": "two" is the homophone of "to", said before the number meant.
+  [/\b(thickness|length|width|height|depth|diameter|radius|spacing|pitch) (?:too|two) (?=-?\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b)/g, "$1 to "],
+  // Greetings in front of a command say nothing about it.
+  [/^ ?(?:good (?:morning|afternoon|evening)|hello|hi there|hey there|hiya|howdy)\b/g, " "],
+  // "nah, get rid of it": a spoken shrug.
+  [/^ ?(?:nah|naw|meh)\b/g, " "],
 ];
 
 const SIZE_WORD = "thick|long|wide|deep|tall|times|longer|shorter|wider|narrower|thicker|thinner|taller|bigger|smaller|deeper";
@@ -134,8 +165,9 @@ const NUMBER_FIXES: Fix[] = [
   [/\bate (?=mm\b)/g, "8 "],
   [/\b(with|add|and|plus|drill|put|make) (?:for|fore) (?=m\d+(?:\.\d+)? (?:\w+ )?holes?\b|holes\b)/g, "$1 4 "],
   // "hole here, M4" heard as "hole here and four".
-  [/\b(holes? (?:right )?(?:here|there)) (?:\| )?(?:and|am|im) (?:(\d+)|for|fore)(?= \||$)/g, (m, lead, n) => (METRIC[`M${n ?? 4}`] ? `${lead} m${n ?? 4}` : m)],
-  [/\b(?:minus|negative) (\d)/g, "-$1"],
+  [/\b(holes? (?:right )?(?:here|there)) (?:\| )?(?:and|am|im|an|in|em) (?:(\d+)|for|fore)(?=(?: (?:please|pls|thanks|thank you|now))* \||(?: (?:please|pls|thanks|thank you|now))*$)/g, (m, lead, n) => (METRIC[`M${n ?? 4}`] ? `${lead} m${n ?? 4}` : m)],
+  // "put an M4 hole here" heard as "put an and four hole here".
+  [/\b(an?|the|one) (?:and|am|em|an|in) (\d+(?:\.\d+)?)(?= (?:(?:clearance|tapped|counterbored?|countersunk|countersink|counterbore|mounting|bolt|screw) )*holes?\b)/g, (m, lead, n) => (METRIC[`M${n}`] ? `${lead} m${n}` : m)],  [/\b(?:minus|negative) (\d)/g, "-$1"],
   [/\b(?:nema|nima|neema|nemo) ?(\d+)\b/g, "nema$1"],
 ];
 
@@ -149,7 +181,9 @@ const FILLER = /\b(?:right now|please|pls|um+|uh+|erm?|hmm+|okay|ok|alright|hey|
 const ASKING =
   "so|well|and|oh|ah|yeah|yes|yep|also|actually|basically|can you|could you|would you|will you|can we|could we|shall we|can i|could i|do(?= an? )|" +
   "i want to|i want you to|i need to|i need you to|we need to|we should|we want to|i would like to|id like to|i wanna|" +
-  "lets|let us|let me|go ahead and|go and|try to|how about we|how about|why dont we|do me a favou?r and";
+  "i would like you to|id like you to|would you mind|you can|you could|im going to|i am going to|im gonna|were going to|we are going to|" +
+  "lets|let us|let me|go ahead and|go on and|go and|go(?= (?:build|make|create|start|draw|add|put|drill|fillet|chamfer|extrude|pattern)\\b)|" +
+  "try to|how about we|how about|why dont we|do me a favou?r and";
 const ASKING_LEAD = new RegExp(String.raw`(^|\| |\b(?:then|and) )(?:(?:${ASKING}|right(?= \|)) (?:\| )?)+`, "g");
 const ASKING_TAIL = /(?: (?:would|will|can|could) you| if you (?:can|could|would)| if possible| for now| quickly)+(?= \||$)/g;
 
@@ -185,6 +219,10 @@ function tidy(raw: string): string {
   s = applyFixes(s, WORD_FIXES);
   s = wordsToDigits(s);
   s = applyFixes(s, NUMBER_FIXES);
+  // "a plate 96 times 64", "96 into 64" (said for "by"): only about a size, never a pattern count.
+  if (/\b(?:plate|sheet|panel|lbracket|bracket|disc|disk|slot|pocket|cutout|window|recess)\b/.test(s) && !/\b(?:pattern|array|repeat|around|copies|circle)\b/.test(s)) {
+    s = s.replace(/(\d) (?:times|into|cross|multiplied by) (?=-?\d)/g, "$1 by ");
+  }
 
   // Units: everything becomes bare millimetres.
   s = s.replace(new RegExp(`${N} cm\\b`, "g"), (_, a) => String(round(Number(a) * 10)));
@@ -195,9 +233,13 @@ function tidy(raw: string): string {
   s = s.replace(/(\d) x (?=\d)/g, "$1 by ");
 
   s = s.replace(new RegExp(String.raw`\b(?:my|our) (?=(?:${OWNED})\b)`, "g"), "the ");
+  // "Is it ok?" asks for the checks; the "ok" is the question, not a filler.
+  s = s.replace(/^(?:\| )?((?:is|are) (?:it|this|that|the (?:part|plate|bracket|disc|design|model))) (?:ok|okay|alright|all right|fine)(?= \||$)/, "$1 good");
   s = s.replace(FILLER, " ").replace(/\s+/g, " ").trim();
   s = s.replace(/\b(?:can|could|may) (?:i|we) (?:get|have)\b|\blets (?:get|have)\b|\bi(?: woul)?d like\b(?! to\b)/g, "give me");
   s = `${s} `.replace(ASKING_LEAD, "$1").trim().replace(ASKING_TAIL, "");
+  // "No, make it 70 long": a correction, said as a new command.
+  s = s.replace(/^(?:no|nope) (?:\| )?(?=(?:make|change|set|resize)\b)/, "");
   // "oops, undo" is one thought, not two.
   s = s.replace(/^((?:(?:oops|whoops|no|wait) (?:\| )?)+)(?=undo\b)/, (m) => m.replace(/\| /g, ""));
   // Collapse runs of markers and drop the ones at either end.
@@ -308,6 +350,10 @@ function insetIn(sc: Scan): number | undefined {
 }
 
 function whereIn(sc: Scan): { where: Where; explicit: boolean } {
+  // "A hole near the corner here": one corner, and "here" says which. The pointer wins.
+  if (/\b(?:here|there)\b/.test(sc.s) && /\b(?:near|by|at|in|close to|next to) (?:the |a |this |that |one )?corner\b/.test(sc.s) && !/\b(?:each|every|all|4) corners?\b|\bcorners\b/.test(sc.s)) {
+    sc.cut(/\b(?:near|by|at|in|close to|next to) (?:the |a |this |that |one )?corner\b/);
+  }
   if (sc.cut(/\b(?:in|at|on|to|near) (?:each of |all of |all |each |every )?(?:the )?(?:4 )?corners?\b|\b(?:each|every|all 4|4|all) corners?\b|\bcorner holes?\b/)) {
     return { where: { at: "corners", inset: insetIn(sc) }, explicit: true };
   }
@@ -338,10 +384,40 @@ function faceIn(sc: Scan): FaceTarget {
 function placedOn(sc: Scan): FaceTarget | undefined {
   const lead = "(?:of|on|in|into|through|from|to|at)";
   const m =
-    sc.cut(new RegExp(`\\b${lead} the (top|bottom|underside)(?: face| side| surface)?\\b(?! (?:left|right|front|back|rear|corner|corners|edge|edges|half|view)\\b)`)) ??
-    sc.cut(new RegExp(`\\b${lead} the (front|back|rear|left|right) (?:face|side|surface)\\b`));
+    sc.cut(new RegExp(`\\b${lead} (?:the )?(top|bottom|underside)(?: face| side| surface)?\\b(?! (?:left|right|front|back|rear|corner|corners|edge|edges|half|view)\\b)`)) ??
+    sc.cut(new RegExp(`\\b${lead} (?:the )?(front|back|rear|left|right) (?:face|side|surface)\\b`));
   if (!m) return undefined;
   return (m[1] === "rear" ? "back" : m[1] === "underside" ? "bottom" : m[1]) as FaceTarget;
+}
+
+type SizeName = "tiny" | "small" | "medium" | "big" | "huge";
+
+/**
+ * What a size word means on a new feature when no number was said ("a small hole
+ * here", "a big slot"). One table, so a small hole and a small slot fit the same screw.
+ * Holes are screw sizes; slots are length by width; pockets are width by height.
+ */
+export const SIZE_WORDS: Record<SizeName, { hole: string; slot: [number, number]; pocket: [number, number] }> = {
+  tiny: { hole: "M2", slot: [8, 2.4], pocket: [6, 6] },
+  small: { hole: "M3", slot: [12, 3.4], pocket: [10, 10] },
+  medium: { hole: "M4", slot: [20, 4.5], pocket: [20, 15] },
+  big: { hole: "M6", slot: [30, 6.6], pocket: [30, 20] },
+  huge: { hole: "M10", slot: [40, 11], pocket: [50, 30] },
+};
+
+const SIZE_ALIAS: Record<string, SizeName> = {
+  tiny: "tiny", teeny: "tiny", wee: "tiny", miniature: "tiny", mini: "tiny",
+  small: "small", little: "small", smallish: "small",
+  medium: "medium", normal: "medium", regular: "medium", standard: "medium", average: "medium", mid: "medium",
+  big: "big", large: "big", biggish: "big", bigger: "big", larger: "big",
+  huge: "huge", massive: "huge", giant: "huge", enormous: "huge",
+};
+const SIZE_NAME = new RegExp(`\\b(${Object.keys(SIZE_ALIAS).filter((w) => w !== "bigger" && w !== "larger").join("|")}|(?:a )?(?:bigger|larger) (?=(?:\\w+ )?(?:holes?|slots?|pockets?|cutouts?|windows?)\\b))(?: sized?)?\\b`);
+
+/** Cut a size word ("a small hole") off the sentence: which size it names. */
+function sizeIn(sc: Scan): SizeName | undefined {
+  const m = sc.cut(SIZE_NAME);
+  return m ? SIZE_ALIAS[m[1].replace(/^a /, "").trim()] : undefined;
 }
 
 // ---------------------------------------------------------------- vocabulary
@@ -416,6 +492,12 @@ const FORMAT = "stl|step|dxf";
 const TRANSFER = "send|post|share|email|upload|save|put|drop|export|download";
 const COMPARE = "longer|shorter|wider|narrower|thicker|thinner|taller|higher|lower";
 const DIRECTION = "left|right|up|down|forward|forwards|back|backward|backwards|north|south|east|west";
+/** "A bit", "slightly": how much, when no number is said. The session picks the step either way. */
+const DEGREE = "(?:(?:a )?(?:little |tiny )?(?:bit|touch|tad|smidge|smidgen|hair)|a little|slightly|somewhat|a lot|lots|much|way|quite a bit|a fair bit|a good bit)";
+/** The amounts that ask for a clearly bigger step than "a bit". */
+const BIG_DEGREE = /\b(?:a lot|lots|much|way|quite a bit|a fair bit|a good bit)\b/;
+const DEGREE_VOCAB ="little tiny bit touch tad smidge smidgen hair slightly somewhat lot lots much way quite fair good even more";
+const EDIT_DIR = "bigger|larger|smaller|wider|narrower|longer|shorter|deeper|shallower|tighter|looser|taller|thicker|thinner|higher|lower";
 
 function dimOf(word: string): BaseDim {
   if (/long|length|short/.test(word)) return "length";
@@ -425,13 +507,209 @@ function dimOf(word: string): BaseDim {
   return "height";
 }
 
+const STAND_NOUN = "(?:stand|dock|holder|cradle|rest)";
+const DEVICE = "(?:phone|iphone|mobile|cell ?phone|smartphone|tablet|ipad|device|desk)";
+const PARAM_KIND = "hole|slot|pocket|pattern|fillet|chamfer|ring|extrude|grid";
+const PARAM_WORD = "diameter|radius|inset|spacing|length|width|height|depth|distance|columns|rows|count|pitch";
+/** Which problem a "fix the ..." sentence names. */
+const FIX_RULES: [RegExp, IssueRule][] = [
+  [/\b(?:tip|tips|tipping|tippy|fall|falls|falling|stability|unstable|balance)\b/, "tip_over"],
+  [/\b(?:wobble|wobbles|wobbly|flex|flexes|flexing|bendy|bending|springy)\b/, "flex"],
+  [/\bholes?\b.*\b(?:edge|edges|close)\b|\bedge\b/, "hole_edge"],
+  [/\b(?:clearance|kerf|tight holes?|bolt holes?)\b/, "hole_fit"],
+  [/\b(?:small|tiny) holes?\b/, "small_hole"],
+  [/\b(?:thin|wall|walls|floor)\b/, "thin_wall"],
+  [/\bcorners?\b/, "sharp_corner"],
+  [/\bslots?\b/, "narrow_slot"],
+];
+
 const rules: Rule[] = [
+  // ------------------------------------------------------------ a stand for a phone or tablet
+  {
+    name: "stand",
+    words: words(
+      "start make create new build draw begin give need want generate design model sketch print",
+      "phone iphone mobile cell cellphone smartphone tablet ipad device desk stand dock holder cradle rest my our your",
+      "wide deep long tall high thick width depth length height thickness deg degrees degree angle angled leaning lean leans tilted tilt back that which fits fit holds hold",
+    ),
+    run(s) {
+      if (!new RegExp(`\\b${DEVICE} ${STAND_NOUN}\\b|\\b${STAND_NOUN} for (?:a |an |my |our |your |the )?${DEVICE}\\b`).test(s)) return null;
+      const leads = new RegExp(`^(?:a |an |new |another )?${DEVICE} ${STAND_NOUN}\\b`).test(s);
+      if (!CREATE_VERB.test(s) && !/^print\b/.test(s) && !leads) return null;
+      const sc = new Scan(s);
+      const angle = sc.named("deg|degrees|degree");
+      const out: Command = { type: "create", shape: "stand" };
+      if (/\b(?:tablet|ipad)\b/.test(s)) out.device = "tablet";
+      const width = sc.named("wide|width");
+      const length = sc.named("deep|long|depth|length");
+      const height = sc.named("tall|high|height");
+      const thickness = sc.named("thick|thickness");
+      if (sc.nums().length) return null;
+      if (width !== undefined) out.width = width;
+      if (length !== undefined) out.length = length;
+      if (height !== undefined) out.height = height;
+      if (thickness !== undefined) out.thickness = thickness;
+      if (angle !== undefined) out.angle = angle;
+      return out;
+    },
+  },
+
+  // ------------------------------------------------------------ design checks and their fixes
+  {
+    name: "check",
+    answers: true,
+    words: words(
+      "check checks checking run do verify validate review audit test analyze analyse design dfm manufacturing manufacturability physics lint relint",
+      "my part model stand plate bracket disc for with issues issue problems problem errors flaws mistakes wrong anything something any there",
+      "is are can could will would does do should i we you be print printed printing printable printer 3d laser cut cutting cutter cnc mill milled milling machine machined machining",
+      "make made manufacture manufactured manufacturable makeable tip tips over fall falls stable sturdy strong enough hold up work ok okay good ready what whats now please",
+    ),
+    run(s) {
+      const part = "(?:it|this|that|the (?:part|design|model|stand|plate|bracket|disc)|my (?:part|design|model|stand))";
+      const asked =
+        // The hardware linter: "lint it", "lint this for CNC", "lint for laser cutting".
+        new RegExp(`^(?:please )?(?:lint|re ?lint)(?: ${part})?(?: for\\b.*)?$`).test(s) ||
+        new RegExp(`^(?:please )?(?:check|verify|validate|review|audit|test|analy[sz]e) ${part}\\b`).test(s) ||
+        /^(?:please )?(?:run|do) (?:a |the )?(?:design |dfm |manufacturing |physics )?(?:check|checks|review|audit)\b/.test(s) ||
+        /^(?:design|dfm|manufacturing|manufacturability|physics) (?:check|checks|review|audit)\b/.test(s) ||
+        /^check (?:for )?(?:any |the )?(?:issues|problems|errors|flaws|mistakes)\b/.test(s) ||
+        /^check (?:the )?(?:design|dfm|manufacturability|physics)\b/.test(s) ||
+        new RegExp(`^(?:is|are) (?:there )?(?:anything|something|any (?:issues|problems|errors|flaws)) (?:wrong )?(?:with ${part})?$`).test(s) ||
+        new RegExp(`^(?:what is|whats) wrong(?: with ${part})?$`).test(s) ||
+        new RegExp(`^any (?:issues|problems|errors|flaws)(?: with ${part})?$`).test(s) ||
+        new RegExp(`^(?:can|could|should) (?:i|we|you) (?:3d )?(?:print|laser cut|cut|mill|machine|make|manufacture) ${part}\\b`).test(s) ||
+        new RegExp(`^(?:is|are) ${part} (?:3d )?(?:printable|manufacturable|makeable|stable|sturdy|strong enough|ready|ok|okay|good)\\b`).test(s) ||
+        new RegExp(`^(?:will|would|does|can|could) ${part} (?:3d )?(?:print|tip|tip over|fall over|fall|hold up|hold|work)\\b`).test(s);
+      if (!asked) return null;
+      const named = /\b(?:print|printed|printing|printable|printer|laser|cnc|mill|milled|milling|machine|machined|machining)\b/.test(s) ? findProcess(s) : null;
+      return named ? { type: "check", process: named } : { type: "check" };
+    },
+  },
+  {
+    name: "picture",
+    words: words(
+      "take grab save get capture snap give show send picture pic photo image screenshot screen shot snapshot render",
+      "of part model stand plate bracket disc view from side front back rear top bottom left right iso isometric above below now please",
+    ),
+    run(s) {
+      const noun = "(?:picture|pic|photo|image|screenshot|screen shot|snapshot|render)";
+      if (!new RegExp(`^(?:please )?(?:(?:take|grab|save|get|capture|snap|give me|show me) (?:a |an |the )?${noun}|${noun})\\b`).test(s)) return null;
+      const side = /\b(?:from|of) (?:the )?(top|bottom|front|back|rear|left|right|side|iso|isometric|above|below)\b/.exec(s);
+      const view = side ? VIEW_OF[side[1]] : undefined;
+      return view ? { type: "snapshot", view } : { type: "snapshot" };
+    },
+  },
+  {
+    name: "fix",
+    words: words(
+      "fix fixed repair resolve solve correct sort out yes ok okay please go ahead now for me up auto autofix",
+      "issue issues problem problems error errors warning warnings flaw flaws all every everything first worst",
+      "thin wall walls floor hole holes edge edges close tip tips tipping tippy over fall falls falling stability unstable balance wobble wobbles wobbly flex flexes flexing bendy bending springy corner corners sharp slot slots narrow small tiny too",
+      "clearance kerf tight bolt print printing printed 3d laser cut cutting cnc mill milling machining make it printable manufacturable millable",
+    ),
+    run(s) {
+      const lead = "(?:(?:yes|ok|okay|please|go ahead and|now) )*";
+      // "Auto-fix", "auto fix it for CNC": every finding, for that process when one is named.
+      const auto = new RegExp(`^${lead}auto ?fix\\b(.*)$`).exec(s);
+      // "Make it printable", "make it manufacturable for laser cutting".
+      const make = new RegExp(`^${lead}make (?:it|this|that|the part) (printable|millable|machinable|laser ?cuttable|manufacturable|makeable)\\b(.*)$`).exec(s);
+      if (auto || make) {
+        const able: Record<string, Process> = { printable: "fdm", millable: "cnc", machinable: "cnc", "laser cuttable": "laser", lasercuttable: "laser" };
+        const process = make && able[make[1]] ? able[make[1]] : findProcess(auto ? auto[1] : make![2]);
+        return process ? { type: "fix", all: true, process } : { type: "fix", all: true };
+      }
+      const m = new RegExp(`^${lead}(?:fix|repair|resolve|solve|correct|sort out)\\b(.*)$`).exec(s);
+      if (!m) return null;
+      const rest = m[1].trim();
+      // "Fix it for laser cutting": Auto-Fix for that process.
+      const forProcess = /\bfor (?:the )?(.+)$/.exec(rest);
+      const process = forProcess ? findProcess(forProcess[1]) : null;
+      if (process) return { type: "fix", all: true, process };
+      if (/\b(?:all|every|everything|them|those|these|issues|problems|errors|warnings|flaws)\b/.test(rest)) return { type: "fix", all: true };
+      const named = FIX_RULES.find(([re]) => re.test(rest));
+      return named ? { type: "fix", rule: named[1] } : { type: "fix" };
+    },
+  },
+  {
+    name: "process",
+    words: words(
+      "set use switch change make process method manufacturing way made be will going gonna im am were are is go move flip to over back ok okay now please",
+      "print printed printing printer 3d laser cut cutting cutter cnc mill milled milling machine machined machining waterjet sheet",
+    ),
+    run(s) {
+      const m =
+        /^(?:set|switch|change) (?:the )?(?:process|method|manufacturing(?: method| process)?)(?: to| for)? (.+)$/.exec(s) ||
+        // "Switch to CNC", "go to laser cutting", "change it to 3D printing".
+        /^(?:(?:ok|okay|now|please) )*(?:switch|change|go|move|flip)(?: it| this| over| back)? to ((?:3d )?print\w*|(?:a )?laser(?: cut\w*)?|cnc(?: mill\w*| machin\w*)?|mill\w*|machin\w*)$/.exec(s) ||
+        /^(?:i am|im|we are|were) (?:going to |gonna )?((?:3d )?(?:print|laser cut|mill|machine)\w*)(?: (?:it|this|that))?$/.exec(s) ||
+        /^use ((?:3d )?printing|laser cutting|cnc(?: milling| machining)?|a laser(?: cutter)?|a (?:3d )?printer|a (?:cnc )?(?:mill|machine))$/.exec(s) ||
+        /^(?:it|this|that) (?:will be|is going to be|is) ((?:3d )?printed|laser cut|milled|machined|cnc machined|cnc milled)$/.exec(s);
+      const process = m ? findProcess(m[1]) : null;
+      return process ? { type: "process", process } : null;
+    },
+  },
+
+  // ------------------------------------------------------------ named parameters, and a stand's own sizes
+  {
+    name: "parameters",
+    answers: true,
+    words: words(
+      "set change make update adjust lean tilt put list show what are whats parameter parameters dimensions numbers named called can",
+      "angle lip gap base rest depth length height deep long tall high back forward upright more less steeper flatter deg degrees degree should be is stand phone tablet further straighter leg legs both each vertical standing",
+      "hole slot pocket pattern fillet chamfer ring extrude grid diameter radius inset spacing width distance columns rows count pitch",
+      COMPARE.replace(/\|/g, " "),
+      DEGREE_VOCAB,
+    ),
+    run(s) {
+      if (/^(?:list|show)(?: me)?(?: all)?(?: the)? parameters$|^(?:what are|whats) the parameters$|^what (?:parameters )?can i change$|^parameters$/.test(s)) return { type: "inspect", q: "parameters" };
+      if (QUESTION.test(s)) return null;
+      const sc = new Scan(s);
+      const lead = "(?:set|change|make|update|adjust|put)";
+      // "Set hole 1 diameter to 5": a later step's number, by its parameter name.
+      const named = new RegExp(`^${lead} (?:the )?(?:parameter )?(${PARAM_KIND}) ?(\\d+) (${PARAM_WORD})(?: parameter)? (?:to |at |be )?${N}$`).exec(s);
+      if (named) return { type: "param", name: `${named[1]}${named[2]}_${named[3]}`, value: Number(named[4]) };
+      // The stand's lean: "lean it back to 50 degrees", "set the angle to 60", "tilt it back a bit".
+      const lean = new RegExp(`^(?:lean|tilt) (?:it|this|that|the (?:rest|back|stand|phone|tablet)) (?:back |forward )?(?:to |at |by )?${N}(?: deg| degrees?)?$`).exec(s)
+        ?? new RegExp(`^${lead} (?:the |its )?(?:lean|tilt|(?:stand|rest|back rest|phone|tablet) angle) (?:to |at |be )?${N}(?: deg| degrees?)?$`).exec(s);
+      if (lean) return { type: "resize", dim: "angle", value: Number(lean[1]) };
+      if (/^(?:lean|tilt) (?:it|this|that|the (?:rest|back|stand)) (?:back|further back)(?: (?:a )?(?:bit|little|more|some|further))*$|^make (?:it|the (?:rest|back|stand)) (?:lean back more|flatter|less upright)$/.test(s)) return { type: "resize", dim: "angle", dir: -1 };
+      if (/^(?:lean|tilt) (?:it|this|that|the (?:rest|back|stand)) forward(?: (?:a )?(?:bit|little|more|some))*$|^(?:make|stand) (?:it|the (?:rest|back|stand)) (?:more upright|steeper|up straighter|up)$/.test(s)) return { type: "resize", dim: "angle", dir: 1 };
+      // The stand's other sizes, by the names people use for them.
+      const sized: [string, BaseDim][] = [
+        ["lip(?: height)?", "lip"], ["gap", "gap"], ["base(?: leg)?(?: depth| length)?", "length"], ["(?:back )?rest(?: height| length)?", "height"],
+        ["upright(?: leg)?(?: height| length)?", "height"], ["(?:vertical|upright|standing) leg", "height"],
+      ];
+      // An L-bracket's "legs": both of them.
+      const legs = new RegExp(`^${lead} (?:the |both |both the |its )?legs (?:to |at |be )?${N}(?: (?:long|tall|high))?(?: each)?$`).exec(s);
+      if (legs) return [{ type: "resize", dim: "length", value: Number(legs[1]) }, { type: "resize", dim: "height", value: Number(legs[1]) }];
+      for (const [word, dim] of sized) {
+        const m = sc.has(new RegExp(`^${lead} (?:the |its )?${word}\\b`)) ? new RegExp(`^${lead} (?:the |its )?${word} (?:to |at |be )?${N}(?: (?:deep|long|tall|high))?$`).exec(s) : null;
+        if (m) return { type: "resize", dim, value: Number(m[1]) };
+        const grow = new RegExp(`^make (?:the |its )?${word} (?:(?:a )?(?:bit|little|lot|much) )?(longer|deeper|taller|higher|bigger|wider|shorter|shallower|lower|smaller|narrower)$`).exec(s);
+        if (grow) return { type: "resize", dim, dir: /^(?:longer|deeper|taller|higher|bigger|wider)$/.test(grow[1]) ? 1 : -1 };
+      }
+      // "Set parameter lip to 15", "set the gap parameter to 12": any name; the session knows which exist.
+      const free = new RegExp(`^${lead} (?:the )?parameter ([a-z][a-z0-9 ]*?) (?:to |at |be )${N}$`).exec(s) ?? new RegExp(`^${lead} (?:the )?([a-z][a-z0-9 ]*?) parameter (?:to |at |be )${N}$`).exec(s);
+      if (free) return { type: "param", name: free[1].trim().replace(/ /g, "_"), value: Number(free[2]) };
+      return null;
+    },
+  },
+
   // ------------------------------------------------------------ history
   {
     name: "history",
-    words: words("undo redo re do oops whoops no wait revert take back go roll jump rewind before right added adding step steps times start over scratch fresh clear everything part model new reset delete scrap wipe put bring last feature operation never mind nevermind", KIND_VOCAB),
+    words: words("undo redo re do oops whoops no wait revert take back go roll jump rewind before right added adding step steps times start over scratch fresh clear everything part model new reset delete scrap wipe put bring last feature operation never mind nevermind", "forget about cancel nope not thats is was wrong oh second next make create begin open add give end", KIND_VOCAB),
     run(s) {
-      if (/^(?:start over|start again|start from scratch|start fresh|clear everything|clear the (?:part|model)|new part|reset(?: everything| the (?:part|model))?|delete everything|scrap everything|scrap the part|wipe everything)$/.test(s)) {
+      if (/^scrap (?:that|it|this)(?: one| step)?$/.test(s)) return { type: "undo", n: 1 };
+      // Said to the app, these take back the last step. Anywhere else they could mean anything.
+      if (LENIENT && /^(?:forget (?:that|it|about it|about that)|cancel (?:that|it|that step|the last step)|nope|no not that|not that|thats wrong|that is wrong|that was wrong|no thats wrong|wrong|no no(?: no)*|oh no|back|go back 1|go back 1 step|back 1 step|1 step back|take it back)$/.test(s)) {
+        return { type: "undo", n: 1 };
+      }
+      // "New part" is a request for a second part, not to clear this one: the open part stays on the shelf.
+      if (/^(?:(?:start|make|create|begin|open|add|give me) )?(?:a |an )?(?:new|another|second|fresh|next) (?:part|one)$|^new$/.test(s) && (s !== "new" || LENIENT) && !/^(?:open )?(?:the )?next (?:part|one)$/.test(s)) {
+        return { hint: "What shall I start? Say start a plate 96 by 64, or a disc 40 across. This part stays on the shelf." };
+      }
+      if (/^(?:start over|start again|start from scratch|start fresh|clear everything|clear the (?:part|model)|reset(?: everything| the (?:part|model))?|delete everything|scrap everything|scrap the part|wipe everything)$/.test(s)) {
         return { type: "reset" };
       }
       const back = "(?:(?:go|roll|jump|rewind|take (?:it|me)) (?:back )?to|back to)";
@@ -461,7 +739,84 @@ const rules: Rule[] = [
         return Number.isInteger(n) && n >= 1 ? { type: "redo", n } : null;
       }
       if (/^(?:put|bring) (?:it|that) back$|^undo the undo$/.test(s)) return { type: "redo", n: 1 };
+      // "Redo all", "go to the end": every step that was undone comes back.
+      if (/^(?:redo (?:all|everything|it all|all of it|all the steps)|(?:go|jump|skip) (?:forward )?to the end|forward to the end)$/.test(s)) return { type: "redo", n: 99 };
       return null;
+    },
+  },
+
+  // ------------------------------------------------------------ the parts shelf
+  {
+    name: "parts",
+    answers: true,
+    words: words(
+      "open reopen re go back to switch swap change show me load bring up return jump take move part parts next previous prev last other another earlier",
+      ORDINALS.join(" "),
+      "number what which do did i we have got made list all how many is are there so far delete remove trash discard bin throw away get rid of this that current my shelf on whats",
+      "one plate bracket lbracket disc stand still kept am",
+    ),
+    run(s) {
+      // Said to the app: "next", "previous", "the first one", "go back to the plate".
+      if (LENIENT && /^(?:the )?(?:next|next one)$/.test(s)) return { type: "part", op: "next" };
+      if (LENIENT && /^(?:the )?(?:previous|prev|previous one)$/.test(s)) return { type: "part", op: "prev" };
+      const one = new RegExp(`^(?:open|go to|go back to|back to|switch to|switch back to|take me to|take me back to|show me|bring up|return to|jump to) the (${ORDINALS.join("|")}|last|other) one$`).exec(s);
+      if (one && LENIENT) return one[1] === "other" ? { type: "part", op: "next" } : one[1] === "last" ? { type: "part", op: "prev" } : { type: "part", op: "open", n: ORDINALS.indexOf(one[1]) + 1 };
+      const kindName = /^(?:open|reopen|go to|go back to|back to|switch to|switch back to|take me to|take me back to|bring up|return to|jump to) the (plate|lbracket|bracket|disc|disk|stand)$/.exec(s);
+      if (kindName) return { type: "part", op: "open", kind: kindName[1] === "bracket" ? "lbracket" : kindName[1] === "disk" ? "disc" : (kindName[1] as "plate" | "lbracket" | "disc" | "stand") };
+      if (/^(?:is|are) the other (?:one|part|parts|ones) still (?:there|here|kept)$|^(?:which|what) part (?:is (?:this|open)|am i (?:on|in))$|^(?:where|wheres) (?:is )?the other (?:one|part)$/.test(s)) return { type: "part", op: "list" };
+      if (!/\bparts?\b/.test(s)) return null;
+      // "Delete part to": deleting on a misheard number is not a guess worth taking.
+      const misheard = /^(?:delete|remove|trash|discard|bin|throw away|get rid of) (?:the )?part (to|too|won|for|tree)$/.exec(s);
+      if (misheard) return LENIENT ? { hint: `Delete part ${{ to: 2, too: 2, won: 1, for: 4, tree: 3 }[misheard[1] as "to"]}? Say delete part ${{ to: 2, too: 2, won: 1, for: 4, tree: 3 }[misheard[1] as "to"]}.` } : null;
+      const ord = new RegExp(`\\b(${ORDINALS.join("|")}) part\\b`).exec(s);
+      const said = new RegExp(`\\bpart (?:number )?${N}`).exec(s);
+      const n = said ? Number(said[1]) : ord ? ORDINALS.indexOf(ord[1]) + 1 : undefined;
+      const sane = n === undefined || (Number.isInteger(n) && n >= 1 && n <= 99);
+      const which = String.raw`(?:part (?:number )?-?\d+(?:\.\d+)?|(?:${ORDINALS.join("|")}) part)`;
+
+      if (
+        /^(?:(?:what|which) parts (?:do|did|have) (?:i|we)(?: got| have| made)?(?: so far)?|(?:show|list|give)(?: me)?(?: the| my| all(?: the| my| of the| of my)?)? parts(?: list)?|how many parts(?: do (?:i|we) have| are there| have (?:i|we) (?:got|made))?|parts list|list parts|whats on the shelf|what is on the shelf|show (?:me )?the shelf)$/.test(s) ||
+        (LENIENT && /^(?:the |my |all )?parts$/.test(s))
+      ) {
+        return { type: "part", op: "list" };
+      }
+      if (/^(?:delete|remove|trash|discard|bin|throw away|get rid of) /.test(s)) {
+        if (new RegExp(`^(?:delete|remove|trash|discard|bin|throw away|get rid of) (?:this|that|the current|current|the) part$`).test(s)) return { type: "part", op: "delete" };
+        if (n !== undefined && new RegExp(`^(?:delete|remove|trash|discard|bin|throw away|get rid of) (?:the )?${which}$`).test(s)) return sane ? { type: "part", op: "delete", n } : null;
+        return null;
+      }
+      if (/^(?:(?:go to|switch to|open|show(?: me)?|move to|jump to) )?(?:the )?(?:next|other) part$|^(?:switch|swap) parts$|^(?:change|switch|swap) to (?:the other|another) part$/.test(s)) return { type: "part", op: "next" };
+      if (/^(?:(?:go (?:back )?to|switch (?:back )?to|open|show(?: me)?|back to|jump to|return to) )?(?:the )?(?:previous|prev|last|earlier) part$|^go back a part$|^back 1 part$/.test(s)) return { type: "part", op: "prev" };
+      if (n !== undefined) {
+        const lead = "(?:open|reopen|re open|go to|go back to|back to|switch to|switch back to|swap to|change to|show(?: me)?|load|bring up|return to|jump to|take me to|take me back to)";
+        if (new RegExp(`^${lead} (?:the )?${which}$`).test(s) || (LENIENT && new RegExp(`^(?:the )?${which}$`).test(s))) return sane ? { type: "part", op: "open", n } : null;
+        return null;
+      }
+      if (/^(?:open|go to|switch to|load) (?:a |another )?part$/.test(s)) return { hint: "Which part? Say open part 2, or what parts do I have." };
+      return null;
+    },
+  },
+
+  // ------------------------------------------------------------ again: the newest hole, slot, pocket or kit step once more
+  {
+    name: "repeat",
+    words: words("another one more same thing again do that it this repeat make add put place drop give time of those them ditto copy duplicate clone hole holes slot slots pocket pockets cutout window too as well also ones", WHERE_VOCAB),
+    run(s) {
+      // Said to the app right after a hole: "and here", "here too", "copy that here", "same hole here".
+      if (LENIENT && /^(?:and )?(?:right )?(?:here|there)(?: too| as well| also| again)?$|^(?:and )?(?:also |again )(?:right )?here$/.test(s)) return { type: "repeat", where: { at: "pointer" } };
+      if (/^(?:copy|duplicate|clone) (?:that|it|this)(?: one)? (?:right )?(?:here|there)$|^(?:the )?same (?:hole|slot|pocket|cutout|window|one|thing) (?:right )?(?:here|there)(?: too| again)?$/.test(s)) return { type: "repeat", where: { at: "pointer" } };
+      const many = new RegExp(`^${N} more(?: (?:holes?|slots?|pockets?|of (?:those|them|these)|ones?))? (?:right )?(?:here|there)$`).exec(s);
+      if (many && Number(many[1]) > 1) return { hint: "One at a time: point at each spot and say another one here." };
+      const m = /^(?:(?:add|put|place|drop|make|give me) )?(another(?: one)?|1 more(?: of (?:those|them|these))?(?: one)?|another of (?:those|them|these)|(?:the )?same again|(?:the )?same thing again|same|(?:do|repeat|make) (?:that|it|this|the same(?: thing)?) again|again|1 more time|ditto)\b ?(.*)$/.exec(s);
+      if (!m) return null;
+      // "same" alone is not a request; it has to say where.
+      const sc = new Scan(m[2]);
+      const { where, explicit } = whereIn(sc);
+      if (sc.s && !known(sc.s, new Set())) return null;
+      if (m[1] === "same" && !explicit) return null;
+      // "Do that again" and "one more" are everyday phrases. Without a place, only when said to the app.
+      if (!explicit && !LENIENT) return null;
+      return explicit ? { type: "repeat", where } : { type: "repeat" };
     },
   },
 
@@ -582,7 +937,7 @@ const rules: Rule[] = [
     name: "camera",
     words: words(
       "start begin spin spinning turntable rotate rotating show off give orbit stop hold still freeze zoom way out bit little lot more closer get further away fit screen view extents center recenter everything whole frame isolate reset camera",
-      "flip over turn upside down other underneath iso isometric home 3d perspective default plan birds eye underside above below look see go switch",
+      "flip over turn upside down other underneath iso isometric home 3d perspective default plan birds eye underside above below look see go switch so can",
       FACE_VOCAB,
       PART_VOCAB,
     ),
@@ -604,7 +959,10 @@ const rules: Rule[] = [
       if (new RegExp(`^(?:flip|flip it|flip it over|flip over|flip it around|flip the ${part}(?: over| around)?|turn it over|turn it around|turn the ${part} (?:over|around)|turn it upside down|other side|show (?:me )?the other side|underneath)$`).test(s)) {
         return { type: "view", view: "flip" };
       }
-      const v = new RegExp(`^(show me |show |look at it from |look at |look from |view it from |view from |view |see it from |see |from |go to |switch to |give me )?(?:the |a )?(${VIEW_NAMES})( down)?( side)?( view| face)?$`).exec(s);
+      // "Flip it so I can see the bottom": the view that was asked for.
+      const see = new RegExp(`^(?:flip|turn|rotate|spin) (?:it|the ${part})(?: over| around)? so (?:i|we) can see (?:the )?(${VIEW_NAMES})(?: side| face)?$`).exec(s);
+      if (see) return { type: "view", view: VIEW_OF[see[1]] ?? "flip" };
+      const v = new RegExp(`^(show me |show |show me it from |show it from |show me from |show from |look at it from |look at |look from |view it from |view from |view |see it from |see |from |go to |switch to |give me )?(?:the |a )?(${VIEW_NAMES})( down)?( side)?( view| face)?$`).exec(s);
       if (!v) return null;
       const [, lead, name, down, side, noun] = v;
       const suffixed = !!(down || side || noun);
@@ -666,14 +1024,35 @@ const rules: Rule[] = [
       "weigh weighs weight mass heavy grams gram kilograms kilos kg fit fits bed printer print build sheet stock too big large long wide tall thick",
       "thinnest smallest minimum min narrowest weakest thin wall walls section web spot point thickness bit weak holes volume bounding box overall size dimensions outer length width height",
       "describe summary summarize summarise info stats far",
+      "material kit using use am i steps step list done slots slot pockets pocket fillets chamfers hole size so which read set team in use",
       PART_VOCAB,
       MATERIAL_VOCAB,
     ),
+    selfChecked: true,
     run(s) {
       const question = QUESTION.test(s) || /^(?:tell|check|give me|show me|measure|find)\b/.test(s);
+      // "How much would it weigh in gold": a material we do not know gets named, not swapped for another.
+      const tail = /\b(?:weigh|weighs|weight|mass|heavy)\b.*?\b(?:in|if (?:it was|it were|its) made of) ((?!the |it\b|this\b|that\b)[a-z]+(?: [a-z]+)?)$/.exec(s);
+      if (tail && !findMaterial(tail[1]) && !/^(?:grams?|kilos?|kilograms?|kg|pounds?|lbs?|ounces?|oz|total)$/.test(tail[1]) && known(s.slice(0, tail.index + tail[0].length - tail[1].length), this.words)) {
+        const names = MATERIALS.map((m) => (/^(?:pla|petg|abs)$/.test(m.key) ? m.key.toUpperCase() : m.key === "carbon" ? "carbon fibre" : m.key));
+        return { hint: `I do not know ${tail[1]}. I know ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.` };
+      }
+      if (/\b(?:weigh|weighs|weight|mass|heavy)\b.*\bin$/.test(s)) return { hint: "Weigh it in which material? Say how much does it weigh in aluminium." };
+      if (!known(s, this.words)) return null;
       const material = findMaterial(s)?.key;
       const part = `(?:${PART_NOUN})`;
       if (/\b(?:weigh|weighs|weight|mass|heavy)\b/.test(s)) return { type: "inspect", q: "mass", material };
+      // What it is made of, and with which kit.
+      if (/^(?:what|which) (?:is it|is this|is the (?:part|plate|bracket|disc)) made (?:of|out of|from)$|^(?:what|which) material (?:is (?:it|this|the part)|am i using|are we using|is set)$|^whats it made (?:of|out of|from)$/.test(s)) return { type: "inspect", q: "summary", about: "material" };
+      if (/^(?:what|which) kit (?:am i using|are we using|is (?:it|this|set|in use)|is the team using)$|^whats the kit$/.test(s)) return { type: "inspect", q: "summary", about: "kit" };
+      // The steps: how many, what they are, one of them.
+      const stepQ = new RegExp(`^(?:what|whats|what is) (?:in )?step ${N}$|^(?:describe|tell me about) step ${N}$`).exec(s);
+      if (stepQ) return { type: "inspect", q: "summary", about: "step", step: Number(stepQ[1] ?? stepQ[2]) };
+      if (/^(?:how many steps(?: (?:is that|are there|have i done|have i made|do i have|so far))?|(?:list|show me|give me|read me|read out) (?:the |all the |my )?steps|what (?:have i|did i|have we) (?:done|made)(?: so far)?|what steps (?:are there|do i have|have i done))$/.test(s)) return { type: "inspect", q: "summary", about: "steps" };
+      // How many of one kind of step.
+      const count = /^(?:how many|count(?: the)?|number of) (slots|pockets|fillets|chamfers|cutouts|windows)(?: are there| do i have| have i made| on it| on (?:it|the part))?$/.exec(s);
+      if (count) return { type: "inspect", q: "summary", about: "count", kind: /pocket|cutout|window/.test(count[1]) ? "pocket" : (count[1].replace(/s$/, "") as FeatureKind) };
+      if (/^(?:what size is|how big is|what is the size of|whats the size of|what diameter is|how wide is) (?:that|this|the|the last) hole$/.test(s)) return { type: "inspect", q: "summary", about: "hole" };
       if ((/\bfits?\b/.test(s) && (question || /\b(?:bed|printer|build plate|sheet|stock)\b/.test(s))) || /\btoo (?:big|large|long|wide|tall) for\b/.test(s) || /^print (?:it|this|that|the part) on\b/.test(s)) {
         const sc = new Scan(s);
         const nums = sc.dims() ?? sc.nums();
@@ -735,16 +1114,20 @@ const rules: Rule[] = [
   // ------------------------------------------------------------ delete
   {
     name: "delete",
-    words: words("delete remove drop get rid kill erase lose take out away ditch", TARGET_VOCAB),
+    words: words("delete remove drop get rid kill erase lose take out away ditch bin trash", TARGET_VOCAB),
     run(s) {
-      const del = /^(delete|remove|erase|drop|get rid of|kill|lose|take out|take away|ditch) (.+)$/.exec(s);
+      // "take that out", "take the slot away": the verb wrapped round what goes.
+      const wrapped = /^take (.+?) (?:out|away)$/.exec(s);
+      const del = wrapped ? [s, "take out", wrapped[1]] : /^(delete|remove|erase|drop|get rid of|kill|lose|take out|take away|ditch|bin|trash) (.+)$/.exec(s);
       // "drop it here" places something; it does not remove it.
       if (!del || /\b(?:here|there)\b/.test(s)) return null;
       // No prompt when nothing of ours is named: "delete all" is said to every program.
       const t = targetIn(new Scan(del[2]));
       if (!t) return null;
-      // "drop it" and "lose it" are figures of speech. The casual verbs have to name what goes.
-      if (vague(t) && !/^(?:delete|remove|erase)$/.test(del[1]) && !/\b(?:last|latest|previous|recent)\b/.test(del[2])) return null;
+      // "drop it" and "lose it" are figures of speech. The casual verbs have to name what goes,
+      // unless the person is talking to the app.
+      const plain = /^(?:delete|remove|erase|get rid of|take out|take away)$/.test(del[1]) || (LENIENT && /^(?:kill|lose|ditch|drop|bin|trash)$/.test(del[1]));
+      if (vague(t) && !plain && !/\b(?:last|latest|previous|recent)\b/.test(del[2])) return null;
       return { type: "delete", target: t };
     },
   },
@@ -752,11 +1135,19 @@ const rules: Rule[] = [
   // ------------------------------------------------------------ move
   {
     name: "move",
-    words: words("move shift nudge slide bump scoot over towards toward", DIRECTION.replace(/\|/g, " "), TARGET_VOCAB),
+    words: words("move shift nudge slide bump scoot over towards toward bring put here there not no spot place where im am pointing under cursor mouse pointer", DIRECTION.replace(/\|/g, " "), TARGET_VOCAB),
     run(s) {
-      const mv = /^(?:move|shift|nudge|slide|bump|scoot) (.+)$/.exec(s);
-      if (!mv) return null;
-      const sc = new Scan(mv[1]);
+      // "No, not there, here": the last step goes where the mouse is now.
+      if (/^(?:no )?not (?:there|that spot|that place) (?:(?:put it |move it )?(?:over )?(?:here|this spot))$/.test(s)) return { type: "move", target: { by: "last" }, dir: "right", dist: 0, to: { at: "pointer" } };
+      const mv = /^(?:move|shift|slide) (.+?) (?:right )?(?:here|over here|to here|to this spot|where (?:im|i am) pointing|under the (?:cursor|mouse|pointer))$/.exec(s);
+      if (mv && /^(?:that|this|it|the|those|these|step)\b/.test(mv[1])) {
+        const t = targetIn(new Scan(mv[1]));
+        // "Move it here" with nothing named could be a window or a file: only when said to the app.
+        if (t && (!vague(t) || LENIENT)) return { type: "move", target: t.by === "pointer" ? (t.kind ? { by: "kind", kind: t.kind } : { by: "last" }) : t, dir: "right", dist: 0, to: { at: "pointer" } };
+      }
+      const mv2 = /^(?:move|shift|nudge|slide|bump|scoot) (.+)$/.exec(s);
+      if (!mv2) return null;
+      const sc = new Scan(mv2[1]);
       const named = targetIn(sc);
       const target = named ?? { by: "last" };
       const toward = "(?:over )?(?:to the |towards? the )?";
@@ -772,7 +1163,9 @@ const rules: Rule[] = [
       }
       if (steps.length) return steps;
       // "move it up" could be about a list item; only prompt when a feature was named.
-      if (!named || vague(named)) return null;
+      if (!named || vague(named)) {
+        return LENIENT && named && sc.has(new RegExp(`\\b(?:${DIRECTION})\\b`)) ? { hint: "Move it how far? Say move it 5 left." } : null;
+      }
       return { hint: sc.has(new RegExp(`\\b(?:${DIRECTION})\\b`)) ? "Move it how far?" : "Move it which way?" };
     },
   },
@@ -782,7 +1175,8 @@ const rules: Rule[] = [
     name: "resize",
     words: words(
       "make set change resize stretch adjust increase decrease reduce raise lower bump up add take off lengthen shorten widen narrow thicken thin down base whole more less should be is",
-      "long wide thick tall high across diameter length width thickness height",
+      "long wide thick tall high across diameter length width thickness height get out thing times as double halve half triple",
+      DEGREE_VOCAB,
       COMPARE.replace(/\|/g, " "),
       PART_VOCAB,
     ),
@@ -793,6 +1187,40 @@ const rules: Rule[] = [
       const dimName = "length|width|thickness|height";
       const out: Command[] = [];
       const sc = new Scan(s);
+
+      // No number: "make it thicker", "a bit longer", "thicken the plate". The session picks the step.
+      // Thicker and thinner can only be about the part; the others need the part named,
+      // because "make it shorter" is said of emails too, unless the person is talking to the app.
+      const grow = new RegExp(`^(?:(?:make|get) (${base}) )?(${DEGREE} )?(?:more |even )?(${COMPARE})$`).exec(s);
+      if (grow) {
+        const [, subject, degree, word] = grow;
+        const allowed = subject ? /thicker|thinner/.test(word) || /^the /.test(subject) || LENIENT : LENIENT && !/higher|lower/.test(word);
+        if (!allowed) return null;
+        const out: Command = { type: "resize", dim: dimOf(word), dir: /shorter|narrower|thinner|lower/.test(word) ? -1 : 1 };
+        return degree && BIG_DEGREE.test(degree) ? { ...out, big: true } : out;
+      }
+      // "Twice as thick", "half as long", "double the width".
+      const times = new RegExp(`^(?:make |get )?(?:${base} )?(${N} times|half) as (thick|long|wide|tall|high)$`).exec(s) ?? new RegExp(`^(double|halve|half|triple) (?:the |its )?(thickness|length|width|height)$`).exec(s);
+      if (times) {
+        const k = /half|halve/.test(times[1]) ? 0.5 : times[1] === "double" ? 2 : times[1] === "triple" ? 3 : Number(new RegExp(N).exec(times[1])?.[1]);
+        const word = times[times.length - 1];
+        if (!(k > 0) || k > 10) return null;
+        return { type: "resize", dim: dimOf(word), times: k };
+      }
+      const verbDir = new RegExp(`^(lengthen|shorten|widen|narrow|thicken|thin)(?: (${base}))?(?: out| down| up)?(?: ${DEGREE})?$`).exec(s);
+      if (verbDir) {
+        const [, verb, subject] = verbDir;
+        if (!/thick|thin/.test(verb) && !(subject && /^the /.test(subject)) && !LENIENT) return null;
+        if (verb === "thin" && !subject) return null;
+        const dim: BaseDim = /lengthen|shorten/.test(verb) ? "length" : /widen|narrow/.test(verb) ? "width" : "thickness";
+        return { type: "resize", dim, dir: /shorten|narrow|thin$/.test(verb) ? -1 : 1, ...(BIG_DEGREE.test(s) ? { big: true } : {}) };
+      }
+      const dimDir = new RegExp(`^(increase|decrease|reduce|raise|lower|bump up|bump) (?:the |its )?(${dimName})(?: of the (?:${PART_NOUN}))?(?: ${DEGREE})?$`).exec(s);
+      if (dimDir) return { type: "resize", dim: dimOf(dimDir[2]), dir: /decrease|reduce|lower/.test(dimDir[1]) ? -1 : 1, ...(BIG_DEGREE.test(s) ? { big: true } : {}) };
+      if (LENIENT) {
+        const ask = new RegExp(`^(?:change|set|adjust|make|resize) (?:the |its )?(${dimName})(?: of the (?:${PART_NOUN}))?$`).exec(s);
+        if (ask) return { hint: `What ${ask[1]}? Say change the ${ask[1]} to 5.` };
+      }
 
       // Relative: "10 longer", "longer by 10", "lengthen it by 10", "add 10 to the length".
       for (;;) {
@@ -828,6 +1256,12 @@ const rules: Rule[] = [
         if (!a && !b) break;
         out.push({ type: "resize", dim: dimOf(a ? a[2] : b![1]), value: Number(a ? a[1] : b![2]) });
       }
+      // "Change the thickness 2 5": a number left over means the sentence was not heard whole. Ask, do not guess.
+      const extra = sc.nums();
+      if (out.length === 1 && extra.length && out[0].type === "resize" && out[0].value !== undefined) {
+        const said = out[0].value;
+        return { hint: `I heard ${num(said, 2)} and ${num(extra[0], 2)}. Say the ${out[0].dim} again with one number, like change the ${out[0].dim} to ${num(extra[0], 2)}.` };
+      }
       // "make the plate 100 by 60": only with the base named, since "make it 20 by 10" could mean the pocket.
       const named = new RegExp(`^(?:make|set|change|resize) the (${PART_NOUN}|base) `).exec(s);
       const d = !out.length && named ? sc.dims() : undefined;
@@ -845,13 +1279,64 @@ const rules: Rule[] = [
   {
     name: "edit",
     words: words(
-      "make set change update edit adjust increase decrease reduce bump up should be is corner",
+      "make set change update edit adjust increase decrease reduce bump up should be is corner corners center middle",
+      "countersink counterbore tapped threaded clearance close fit plain turn switch into ones",
       "radius diameter depth distance length width spacing pitch count size height inset angle rows columns",
-      "bigger larger smaller wider narrower longer shorter deeper shallower tighter looser taller thicker thinner higher lower more less deep long wide tall across",
+      "bigger larger smaller wider narrower longer shorter deeper shallower tighter looser taller thicker thinner higher lower more less deep long wide tall across get",
+      DEGREE_VOCAB,
       TARGET_VOCAB,
       SPEC,
     ),
     run(s) {
+      const big = BIG_DEGREE.test(s) ? { big: true as const } : {};
+      // "Bigger", "a bit smaller": the step made last, said to the app.
+      const bare = new RegExp(`^(?:${DEGREE} )?(?:more |even )?(bigger|larger|smaller|deeper|shallower)$`).exec(s);
+      if (bare) return LENIENT ? { type: "edit", target: { by: "last" }, ...(/deeper|shallower/.test(bare[1]) ? { param: "depth" } : {}), dir: /smaller|shallower/.test(bare[1]) ? -1 : 1, ...big } : null;
+      // "Make that hole countersunk", "make the tapped holes clearance": a different head or fit, same size.
+      const head = /^(?:make|change|turn|switch) (.+?) (?:in)?to (?:an? )?(countersink|counterbore|tapped|threaded|clearance|close fit|plain)(?: holes?| fit| ones?)?$|^(?:make|change|turn) (.+?) (countersink|counterbore|tapped|threaded|clearance|close fit|plain)(?: holes?| fit| ones?)?$/.exec(s);
+      if (head) {
+        const what = head[1] ?? head[3];
+        const to = head[2] ?? head[4];
+        const sc = new Scan(what);
+        sc.cut(/\b(?:tapped|threaded|clearance|countersink|counterbore|plain)\b/);
+        const t = targetIn(sc) ?? (/\b(?:them|all|those|these)\b/.test(what) ? { by: "kind" as const, kind: "hole" as const, all: true } : undefined);
+        if (t && (t.by !== "kind" || t.kind === "hole") && !(t.by === "pointer" && t.kind && t.kind !== "hole")) {
+          const target: FeatureTarget = t;
+          if (to === "countersink") return { type: "edit", target, csink: true };
+          if (to === "counterbore") return { type: "edit", target, cbore: true };
+          if (to === "plain") return { type: "edit", target, csink: false, cbore: false };
+          return { type: "edit", target, fit: to === "tapped" || to === "threaded" ? "tap" : to === "close fit" ? "close" : "clearance" };
+        }
+      }
+      // The head of a counterbored or countersunk hole: "make the counterbore 2 deep", "the countersink 12 across".
+      const headSize = new RegExp(`^(?:make|set|change) (?:the |that |this )?(counterbore|countersink)(?: on (?:the |that |this )?hole)? (?:to |at |be )?(?:${N} (deep|across|wide|diameter)|(depth|diameter|width) (?:to |at |be )?${N})$`).exec(s);
+      if (headSize) {
+        const deep = (headSize[3] ?? headSize[4]) === "deep" || (headSize[3] ?? headSize[4]) === "depth";
+        return { type: "edit", target: { by: "kind", kind: "hole" }, param: `${headSize[1]} ${deep ? "depth" : "diameter"}`, value: Number(headSize[2] ?? headSize[5]) };
+      }
+      const headDir = new RegExp(`^make (?:the |that |this )?(counterbore|countersink) (?:${DEGREE} )?(?:more |even )?(deeper|shallower|bigger|smaller|wider|narrower)$`).exec(s);
+      if (headDir) return { type: "edit", target: { by: "kind", kind: "hole" }, param: `${headDir[1]} ${/deeper|shallower/.test(headDir[2]) ? "depth" : "diameter"}`, dir: /shallower|smaller|narrower/.test(headDir[2]) ? -1 : 1, ...big };
+      // "Make the pocket corners 6": the corners of a pocket are its radius.
+      const pocketCorners = new RegExp(`^(?:make|set|change) (?:the |that |this )?(?:pocket|cutout|window)(?: corner)?(?:s)? (?:corners? )?(?:radius )?(?:to |at |be )?${N}$`).exec(s);
+      if (pocketCorners && /\bcorners?\b|\bradius\b/.test(s)) return { type: "edit", target: { by: "kind", kind: "pocket" }, param: "radius", value: Number(pocketCorners[1]) };
+      // No number: "make that hole bigger", "make the slot a bit longer". The session picks the step and says the new size.
+      const grow = new RegExp(`^(?:make|get) (.+?) (?:${DEGREE} )?(?:more |even )?(${EDIT_DIR})$`).exec(s);
+      if (grow && !/\d/.test(grow[1]) && !new RegExp(`\\b(?:${EDIT_DIR})\\b`).test(grow[1])) {
+        const sc = new Scan(grow[1].replace(/\b(?:center|centre|middle)\b/, " ").replace(/\s+/g, " ").trim());
+        let param = sc.cut(/\b(radius|diameter|depth|length|width|spacing|pitch|height|inset|angle)\b/)?.[1];
+        sc.cut(/\bsize\b/);
+        let target = targetIn(sc);
+        if (!target && param) {
+          target = /spacing|pitch/.test(param) ? { by: "kind", kind: "pattern" } : param === "radius" ? { by: "kind", kind: "fillet" } : param === "diameter" || param === "inset" ? { by: "kind", kind: "hole" } : { by: "last" };
+        }
+        if (!target) return null;
+        // "Make it bigger" could be about anything on screen; with a step named it is ours.
+        if (vague(target) && !param && !LENIENT) return null;
+        const word = grow[2];
+        param ??= /wider|narrower/.test(word) ? "width" : /longer|shorter/.test(word) ? "length" : /deeper|shallower/.test(word) ? "depth" : undefined;
+        const dir = /smaller|narrower|shorter|shallower|tighter|thinner|lower/.test(word) ? -1 : 1;
+        return param ? { type: "edit", target, param, dir, ...big } : { type: "edit", target, dir, ...big };
+      }
       if (!EDIT_LEAD.test(s) && !/^(?:step|feature) \d+ (?:to|should be|is)\b/.test(s)) return null;
       // One value per edit: "change the pattern to 5 by 4" needs two.
       if (/\d by -?\d/.test(s)) return null;
@@ -875,6 +1360,8 @@ const rules: Rule[] = [
           : param === "diameter" || param === "inset" ? { by: "kind", kind: "hole" }
           : { by: "last" };
       }
+      // "Make them all M5": a screw size can only be about holes.
+      if (!target && spec.key && /\b(?:them|all|those|these|every)\b/.test(sc.s)) target = { by: "kind", kind: "hole", all: true };
       if (!target) return null;
       if (spec.key) return { type: "edit", target, param, spec: spec.key };
       const word = cmp?.[2] ?? by?.[1];
@@ -899,16 +1386,22 @@ const rules: Rule[] = [
       "plate sheet panel blank base baseplate rectangle slab block bar disc disk circular round circle lbracket bracket square",
       "long wide thick tall high length width thickness height thk diameter dia across radius plus having has clearance mounting bolt screw corner corners holes hole rounded filleted radiused",
       "edge edges side sides inset away back inward",
+      "part one second third next do legs leg lengths as like",
       SPEC,
     ),
     run(s) {
+      // "Let's do a second part, a disc 40 across", "start a new one, 50 by 50": a new part, said around the shape.
+      s = s.replace(/^(?:(?:start|make|do|create|begin|add) )?(?:an? )?(?:new|second|third|another|next) (?:part|one)(?: (?:as|with|like))? (?=(?:an? |the )?(?:\d|lbracket|bracket|plate|disc|disk|sheet|panel))/, "new ");
+      if (/^new \d/.test(s) && /\d by \d/.test(s)) s = s.replace(/^new /, "new plate ");
+      // "60 wide, 40 by 40 legs": the legs are the bracket's two sizes.
+      s = s.replace(new RegExp(`(${N} by ${N}) (?:legs?|leg lengths?)\\b`), "$1");
       const shape =
         /\blbracket\b|\bbrackets?\b/.test(s) ? "lbracket"
         : /\b(?:disc|disk|circular plate|round plate|circle plate)\b/.test(s) ? "disc"
         : /\b(?:plate|sheet|panel|blank|base ?plate|rectangle|slab|block|bar)\b/.test(s) ? "plate"
         : null;
       if (!shape) return null;
-      const leadsWithShape = /^(?:a |an |new |another |\d[\d. by]*)?(?:lbracket|bracket|plate|sheet|panel|disc|disk|base ?plate|round plate|circular plate|blank|slab|block|bar)\b/.test(s);
+      const leadsWithShape = /^(?:a |an |new |another )?(?:\d[\d. by]*)?(?:lbracket|bracket|plate|sheet|panel|disc|disk|base ?plate|round plate|circular plate|blank|slab|block|bar)\b/.test(s);
       // The noun alone ("plate") is not a request: it needs a verb or a size.
       if (!CREATE_VERB.test(s) && !(leadsWithShape && /\d/.test(s))) return null;
       const sc = new Scan(s);
@@ -961,6 +1454,12 @@ const rules: Rule[] = [
       }
       let l = length ?? d?.[0];
       let w = width ?? d?.[1];
+      // A plate has no height: "96 wide, 64 tall" names its two sides, across then up, as on the screen.
+      if (height !== undefined) {
+        if (length === undefined && width !== undefined && !d) [l, w] = [width, height];
+        else if (width === undefined && !d) w = height;
+        else return { hint: "Which size is which? Say a plate 96 by 64, 3 thick." };
+      }
       if (!d && l === undefined && w === undefined && rest.length >= 2) {
         // "plate 96 64 3": the recogniser dropped the "by"s.
         l = rest.shift();
@@ -976,7 +1475,7 @@ const rules: Rule[] = [
     name: "pattern",
     words: words(
       "pattern array repeat duplicate copy replicate make linear circular circle radial polar ring bolt around center times copies instances places across row rows column columns down up vertical vertically horizontal horizontally x y along tall wide",
-      "spacing pitch apart centers spaced gap grid",
+      "spacing pitch apart centers spaced gap grid middle",
       TARGET_VOCAB,
     ),
     run(s) {
@@ -986,7 +1485,8 @@ const rules: Rule[] = [
       if (!verb && !noun) return null;
       // "copy that" and "repeat that" are everyday phrases; only the CAD words earn a prompt.
       const prompts = !verb || !/^(?:repeat|duplicate|copy|replicate)$/.test(verb[1]);
-      const sc = new Scan(s);
+      // "2 by 2 by 48 by 32": a pause between the counts and the spacing, heard as one more "by".
+      const sc = new Scan(s.replace(new RegExp(`(${N} by ${N}) by (?=${N} by ${N})`), "$1 at ").replace(/\bmiddle\b/g, "center"));
       const step = sc.cut(new RegExp(`\\b(?:step|feature) ${N}`));
       const nth = nthIn(sc);
       const kind = /\bslots?\b/.test(s) ? "slot" : /\bpockets?\b|\bcutouts?\b/.test(s) ? "pocket" : /\bholes?\b/.test(s) ? "hole" : undefined;
@@ -1058,25 +1558,29 @@ const rules: Rule[] = [
   {
     name: "slot",
     selfChecked: true,
-    words: words("cut drill slot slots long length wide width deep depth deg rotated angled vertical vertically upright horizontal horizontally up down north south lengthwise along", ADD_VOCAB, WHERE_VOCAB, SPEC),
+    words: words("cut drill slot slots long length wide width deep depth deg rotated turned tilted angle angled vertical vertically upright horizontal horizontally up down north south lengthwise along", ADD_VOCAB, WHERE_VOCAB, SPEC),
     run(s) {
       if (!/\bslots?\b/.test(s)) return null;
       const sc = new Scan(s);
       const face = placedOn(sc);
+      const size = sizeIn(sc);
       if (!known(sc.s, this.words)) return null;
       const spec = sc.spec();
       if (spec.unknown) return { hint: unknownSize(spec.unknown) };
       const { where, explicit } = whereIn(sc);
       const depth = sc.named("deep|depth");
-      const angM = sc.cut(new RegExp(`(?:at |rotated |angled (?:at )?)?${N} deg\\b`));
-      const ang = angM ? Number(angM[1]) : /\b(?:vertical|vertically|upright|up and down|north south|along y)\b/.test(s) ? 90 : 0;
+      // "rotated 90", "turned 45 deg", "at an angle of 60": an angle needs its word or the unit.
+      const angM = sc.cut(new RegExp(`(?:at |rotated |turned |angled (?:at )?)?${N} deg\\b`)) ?? sc.cut(new RegExp(`\\b(?:rotated|turned|angled|tilted)(?: by| at| to)? ${N}\\b|\\bat an angle of ${N}\\b|\\bat ${N} to the (?:side|edge)\\b`));
+      const angVal = angM ? Number(angM.slice(1).find((g) => g !== undefined)) : undefined;
+      const ang = angVal !== undefined ? angVal : /\b(?:vertical|vertically|upright|up and down|north south|along y)\b/.test(s) ? 90 : 0;
       const len = sc.named("long|length");
       // "M4 slot": wide enough for the screw to slide.
       const wid = sc.named("wide|width") ?? (spec.key ? METRIC[spec.key].clearance : undefined);
       const d = sc.dims();
       const rest = sc.nums();
-      if (!explicit && !d && !rest.length && len === undefined && wid === undefined && !asksToAdd(s)) return null;
-      const slot: Command = { type: "slot", len: len ?? d?.[0] ?? rest[0], wid: wid ?? d?.[1] ?? (len === undefined ? rest[1] : rest[0]), ang, depth, where };
+      if (!explicit && !d && !rest.length && len === undefined && wid === undefined && !size && !asksToAdd(s)) return null;
+      const table = size ? SIZE_WORDS[size].slot : undefined;
+      const slot: Command = { type: "slot", len: len ?? d?.[0] ?? rest[0] ?? table?.[0], wid: wid ?? d?.[1] ?? (len === undefined ? rest[1] : rest[0]) ?? table?.[1], ang, depth, where };
       return face ? { ...slot, face } : slot;
     },
   },
@@ -1085,7 +1589,7 @@ const rules: Rule[] = [
   {
     name: "pocket",
     selfChecked: true,
-    words: words("cut out pocket pockets cutout window recess rectangular rectangle opening notch square deep depth radius way wide width long length tall high height hole", ADD_VOCAB, WHERE_VOCAB),
+    words: words("cut out pocket pockets cutout window recess rectangular rectangle opening notch square deep depth radius way wide width long length tall high height hole rounded round lightening lightning weight saving", ADD_VOCAB, WHERE_VOCAB),
     run(s) {
       const through = /\b(?:cutout|cut out|window|through|opening|rectangular hole)\b/.test(s);
       const named = /\b(?:pockets?|cutout|cut out|window|rectangular (?:hole|cut|opening)|opening|notch)\b/.test(s);
@@ -1094,20 +1598,25 @@ const rules: Rule[] = [
       if (!named && !recess) return null;
       const sc = new Scan(s);
       const face = placedOn(sc);
+      const size = sizeIn(sc);
       if (!known(sc.s, this.words)) return null;
+      // "with 4 mm corners", "4 radius corners", "rounded corners of 5": the corner radius, before "corners" can read as a place.
+      const cornerR = sc.cut(new RegExp(`\\b(?:with |and )?${N} (?:radius |rounded |round )?corners\\b|\\b(?:with |and )?(?:rounded |round )?corners (?:of |radius )?${N}`));
       const { where, explicit } = whereIn(sc);
       const depth = sc.named("deep|depth");
-      const r = sc.named("corner radius|radius corners|radius");
-      const w = sc.named("wide|width|long|length");
-      const h = sc.named("tall|high|height");
+      // The size goes first, so "30 by 20 radius 4" reads 4 as the radius and not 20.
       const sq = sc.cut(new RegExp(`${N} square\\b|\\bsquare ${N}`));
       const d = sq ? [Number(sq[1] ?? sq[2]), Number(sq[1] ?? sq[2])] : sc.dims();
+      const r = cornerR ? Number(cornerR[1] ?? cornerR[2]) : sc.named("corner radius|radius corners|radius");
+      const w = sc.named("wide|width|long|length");
+      const h = sc.named("tall|high|height");
       const rest = sc.nums();
-      if (!explicit && !d && !rest.length && w === undefined && !asksToAdd(s)) return null;
+      if (!explicit && !d && !rest.length && w === undefined && !size && !asksToAdd(s)) return null;
+      const table = size ? SIZE_WORDS[size].pocket : undefined;
       const pocket: Command = {
         type: "pocket",
-        w: w ?? d?.[0] ?? rest[0],
-        h: h ?? d?.[1] ?? rest[1] ?? rest[0] ?? w,
+        w: w ?? d?.[0] ?? rest[0] ?? table?.[0],
+        h: h ?? d?.[1] ?? rest[1] ?? rest[0] ?? w ?? table?.[1],
         depth: depth ?? d?.[2] ?? (through ? 0 : undefined),
         r, where,
       };
@@ -1118,8 +1627,13 @@ const rules: Rule[] = [
   // ------------------------------------------------------------ fillet / chamfer
   {
     name: "fillet and chamfer",
-    words: words("fillet fillets round off over out radius rad chamfer chamfers break deburr edge edges corner corners vertical upright top bottom hole holes everything everywhere whole part entire selected selection deg outer outside outline perimeter too", ADD_VOCAB),
+    words: words("fillet fillets round off over out radius rad chamfer chamfers break deburr edge edges corner corners vertical upright top bottom hole holes everything everywhere whole part entire selected selection deg outer outside outline perimeter too rounder rounded soften softer more some", DEGREE_VOCAB, ADD_VOCAB),
     run(s) {
+      // "Round off the corners a bit", "make the corners rounder": no size said, so the session picks one,
+      // or grows the corner fillet that is already there.
+      if (new RegExp(`^(?:round|round off|soften) (?:the |all the |all 4 )?corners(?: off)?(?: ${DEGREE}| more| some)?$|^make (?:the |all the )?corners (?:${DEGREE} )?(?:more )?(?:rounder|round|rounded|softer)$`).test(s)) {
+        return { type: "fillet", r: 0, edges: "vertical", auto: true };
+      }
       const isFillet = /\bfillets?\b|\bround (?:off |over |out )?(?:these|this|the|all|those|that|it|every|them)\b|\bradius (?:these|this|the|all|those)\b/.test(s);
       const breaks = /\bbreak (?:these |this |the |all |all the |those |every )?edges?\b|\bdeburr\b/.test(s);
       const isChamfer = /\bchamfers?\b/.test(s) || breaks;
@@ -1158,14 +1672,17 @@ const rules: Rule[] = [
   {
     name: "hole",
     selfChecked: true,
-    words: words("drill bore poke punch get hole holes counterbore countersink tap tapped tapping threaded thread close fit tight snug clearance mounting bolt screw screws blind deep depth diameter dia wide across size circle pitch pcd", ADD_VOCAB, WHERE_VOCAB, SPEC),
+    words: words("drill bore poke punch get hole holes counterbore countersink tap tapped tapping threaded thread close fit tight snug clearance mounting bolt screw screws blind deep depth diameter dia wide across size circle pitch pcd base upright leg next", ADD_VOCAB, WHERE_VOCAB, SPEC),
     run(s) {
       if (!/\bholes?\b|\bdrill\b|\bbore\b|\bcounterbore\b|\bcountersink\b/.test(s)) return null;
       const sc = new Scan(s);
       const face = placedOn(sc);
+      const size = sizeIn(sc);
       if (!known(sc.s, this.words)) return null;
-      const spec = sc.spec();
-      if (spec.unknown) return { hint: unknownSize(spec.unknown) };
+      const said = sc.spec();
+      if (said.unknown) return { hint: unknownSize(said.unknown) };
+      // "a small hole here": the size word stands for a screw size, unless a number was said too.
+      const spec = { key: said.key ?? (size && !sc.nums().length ? SIZE_WORDS[size].hole : undefined) };
       const fit: HoleFit | undefined = /\btapp?(?:ed|ing)?\b|\bthreaded\b|\bthread\b/.test(s) ? "tap" : /\bclose fit\b|\btight\b|\bsnug\b/.test(s) ? "close" : undefined;
       const cbore = /\bcounterbore\b/.test(s) || undefined;
       const csink = /\bcountersink\b/.test(s) || undefined;
@@ -1201,7 +1718,14 @@ const rules: Rule[] = [
       // A hole command makes one hole, or the four corner holes. "four M4 holes" with no
       // place named means the corners; "two holes", "four holes here" and plain "M4 holes"
       // have no home in it.
-      if (count && Number(count[1]) !== 4) return null;
+      if (count && Number(count[1]) !== 4) {
+        // Said to the app: ask where they go rather than say nothing.
+        const n = Number(count[1]);
+        return LENIENT && Number.isInteger(n) && n >= 2 && n <= 12 ? { hint: `Where should the ${n} holes go? Point at each spot and say hole here${spec.key ? `, ${spec.key}` : ""}, once for each.` } : null;
+      }
+      // "On the base" of an L-bracket is a face we cannot name: ask for the pointer.
+      const leg = /\b(?:on|in|into|through) the (base|upright|leg)\b/.exec(s);
+      if (leg && !explicit) return { hint: `Point at the spot on the ${leg[1]} and say hole here${spec.key ? `, ${spec.key}` : ""}.` };
       const corners = !explicit && !!count;
       if (/\bholes\b/.test(s) && !corners && where.at !== "corners") return null;
       const w: Where = corners ? { at: "corners", inset: insetIn(sc) } : where;
@@ -1287,6 +1811,8 @@ const CLAUSE_START = words(
   "pattern array repeat duplicate copy export save download send share show hide toggle turn display undo redo revert oops delete remove erase move shift nudge slide",
   "change set update edit adjust increase decrease reduce lengthen shorten widen thicken top bottom front back rear left right side iso isometric flip zoom spin stop section slice rotate orbit tilt lay stand",
   "slot hole holes pocket cutout notch how what whats will does is where wheres select deselect clear go use switch reset isolate fit center wireframe xray shaded look view from plate disc lbracket bracket i we",
+  "one same again open next previous get take scrap thicker thinner longer shorter wider narrower bigger smaller",
+  "check fix repair lean tilt list run",
 );
 /** More soft boundaries than this is not a spoken command, and not worth the search. */
 const MAX_CLAUSES = 12;
@@ -1350,7 +1876,163 @@ const CORRECTION = new RegExp(`^(.*\\d.*?) (?:no|nope|sorry|wait|i mean|i meant)
 /** "No, 5" or "I meant 5" on its own: the last step, with that number. */
 const BARE_CORRECTION = new RegExp(`^(?:no|nope|sorry|actually|wait|i mean|i meant|make that|no make that|no make it)(?: (?:no|sorry|actually|i mean|i meant|make that|make it))* ${N}(?: mil| mm| millimetres| millimeters)?$`);
 
-export function parse(raw: string): ParseResult {
+// ---------------------------------------------------------------- lenient repair
+
+/**
+ * Mishearings repaired only when the person is clearly talking to the app. Applied to the
+ * lower-cased sentence before it is tidied, so the usual number and unit repairs still run.
+ */
+const MISHEARD: Fix[] = [
+  // "startup plate", "start up a plate", "star a plate"
+  [/\bstart ?up(?: an?)?\b(?= (?:new )?(?:plate|plates|disc|disk|lbracket|l bracket|bracket|sheet|panel)\b)/g, "start a"],
+  [/\b(?:star|stark|stat|starter|started) (an?|the|new)\b(?= (?:new )?(?:plate|disc|disk|l bracket|bracket|sheet|panel)\b)/g, "start $1"],
+  [/\b(?:plates|played a|plated)\b(?= \d| (?:of )?(?:about |around )?\d)/g, "plate"],
+  [/\b(?:hear|hare|ear|heer)\b/g, "here"],
+  [/\b(?:park|pot|pat|parked|pard|bart)\b(?= (?:won|one|to|too|two|tree|three|for|four|\d)\b)/g, "part"],
+  [/\b(?:the |a )?part (?:won|one)\b/g, "part 1"],
+  [/\bpart (?:to|too)\b/g, "part 2"],
+  [/\bpart (?:tree|free)\b/g, "part 3"],
+  [/\bpart (?:for|fore)\b/g, "part 4"],
+  [/\blist the part\b/g, "list the parts"],
+  [/\b(?:eye ?so|i so|eyes so|ice oh|i saw|aiso)\b(?= view\b|$)/g, "iso"],
+  [/\bcounter ?(?:boar|bor|bar|boa|boor|bore?d?|bought|board?s?)\b/g, "counterbore"],
+  [/\bcounter ?(?:sync|sank|sunken|think|stink|zinc)\b/g, "countersink"],
+  [/\b(?:shampoo|shampoos|champion|chamfur|shamfur|champagne|jam for|sham for)\b/g, "chamfer"],
+  [/\b(?:fillip|phillip|philip|fill up|fill it up)\b(?= (?:the|these|this|those|all|every|it)\b)/g, "fillet"],
+  [/(\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)) (?:fig|fick|fik|thing|think|tick|sick|thic|thik|fit)\b(?= *(?:[,.!?]|$))/g, "$1 thick"],
+  [/\bstep ?files?\b|\bstepfile\b|\bstep fly\b/g, "step"],
+  [/\b(?:s t l|sdl|stl file|s tl|st l)\b/g, "stl"],
+  [/\b(?:nemo|nima|neema|emma|nema) ?(?:17|seventeen)\b/g, "nema 17"],
+  [/\bstepper (?:motor )?mount\b/g, "nema 17 mount"],
+  [/\b(?:to|too|two) (?:buy|bye|bi|by) (?:to|too|two)\b/g, "2 by 2"],
+  [/\b(?:for|fore|four) (?:buy|bye|bi|by) (?:for|fore|four)\b/g, "4 by 4"],
+  [/\b(?:to|too) (?:buy|bye|bi|by)\b(?= \d)/g, "2 by"],
+  [/\bwhole\b/g, "hole"],
+  [/\bholds\b(?= (?:in|on|at)\b)/g, "holes"],
+  [/\b(?:pocket|pockets|socket|rocket) (?=(?:here|there|in the|on the)\b)/g, "pocket "],
+  [/\b(?:the )?(?:thickness|length|width|height) (?:to|too|two) (?=\d)/g, (m) => m.replace(/ (?:to|too|two) $/, " to ")],
+];
+
+/** Words dropped by the recogniser: "a tapped M3 in the centre" has lost its "hole". */
+const DROPPED: Fix[] = [
+  [/\b((?:tapped|threaded|counterbored|counterbore|countersunk|countersink|clearance) m\d+(?:\.\d+)?|m\d+(?:\.\d+)? (?:tapped|clearance|counterbored|countersunk))\b(?! holes?\b)(?=.*\b(?:here|there|center|centre|middle|corners?)\b)/g, "$1 hole"],
+  [/^((?:an? |the )?m\d+(?:\.\d+)?)(?! holes?\b)(?= (?:here|there|in the|on the|at)\b)/g, "$1 hole"],
+];
+
+/** Every word some rule knows. A word outside it is a candidate for a mishearing. */
+let VOCAB: Set<string> | undefined;
+function vocab(): Set<string> {
+  if (VOCAB) return VOCAB;
+  VOCAB = new Set<string>([...BASE, ...CLAUSE_START]);
+  for (const r of rules) for (const w of r.words) VOCAB.add(w);
+  for (const w of "here there please thanks part parts plate disc lbracket iso view hole holes".split(" ")) VOCAB.add(w);
+  return VOCAB;
+}
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const keep = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = keep;
+    }
+  }
+  return row[b.length];
+}
+
+/** How a word sounds, roughly: consonants, with the usual confusions folded together. */
+function soundOf(w: string): string {
+  return w
+    .replace(/ph/g, "f").replace(/ck|q|c(?=[aou])|ch(?=r)/g, "k").replace(/c/g, "s").replace(/z/g, "s").replace(/th/g, "t")
+    .replace(/(?!^)[aeiouyhw]/g, "").replace(/(.)\1+/g, "$1");
+}
+
+/** Known words a heard word may have been meant as, closest first. */
+function nearWords(w: string): string[] {
+  if (w.length < 4 || /\d/.test(w)) return [];
+  const sound = soundOf(w);
+  const out: [string, number][] = [];
+  for (const v of vocab()) {
+    if (v.length < 4 || /[#\d]/.test(v)) continue;
+    const d = editDistance(w, v);
+    const limit = w.length >= 7 ? 2 : 1;
+    if (d <= limit || (d <= limit + 1 && soundOf(v) === sound)) out.push([v, d - (soundOf(v) === sound ? 0.5 : 0)]);
+  }
+  return out.sort((a, b) => a[1] - b[1]).slice(0, 3).map(([v]) => v);
+}
+
+/** A repaired reading may never throw work away or send anything anywhere. */
+function safeRepair(commands: Command[]): boolean {
+  return commands.every((c) => c.type !== "reset" && c.type !== "delete" && !(c.type === "part" && c.op === "delete") && !(c.type === "export" && c.send) && c.type !== "undo" && c.type !== "goto");
+}
+
+/** The repaired sentence in plain words, the way the person would have written it. */
+function plainHeard(s: string): string {
+  return s
+    .replace(/\bm(\d+(?:\.\d+)?)\b/g, "M$1").replace(/\bnema(\d+)\b/g, "NEMA $1").replace(/\b(stl|dxf)\b/g, (m) => m.toUpperCase()).replace(/\bstep\b(?= file| and|$)/g, "STEP")
+    .replace(/\blbracket\b/g, "L-bracket").replace(/\bgobilda\b/g, "goBILDA").replace(/\bcenter\b/g, "centre").replace(/\s+/g, " ").trim();
+}
+
+function repairedResult(text: string, raw: string): ParseResult | null {
+  const r = parseOnce(text);
+  if (!r.ok || !r.commands.length || !safeRepair(r.commands)) return null;
+  const heard = plainHeard(r.normalized);
+  return heard === plainHeard(normalize(raw)) ? { ...r } : { ...r, heardAs: heard };
+}
+
+/**
+ * Lenient mode, after the sentence did not parse as said: repair it. First the known
+ * mishearings and dropped words, then one word at a time (a word heard as a near neighbour,
+ * one extra word, a word said twice). The first reading that parses wins.
+ */
+function repaired(raw: string): ParseResult | null {
+  let text = applyFixes(` ${raw.toLowerCase()} `, MISHEARD).trim();
+  const direct = repairedResult(text, raw) ?? repairedResult(applyFixes(normalize(text), DROPPED), raw);
+  if (direct) return direct;
+  text = normalize(text);
+  const toks = text.split(" ");
+  if (toks.length < 1 || toks.length > 24) return null;
+  const known = vocab();
+  const tries: string[] = [];
+  // A word said twice: "make it thicker thicker".
+  for (let i = 1; i < toks.length; i++) if (toks[i] === toks[i - 1]) tries.push([...toks.slice(0, i), ...toks.slice(i + 1)].join(" "));
+  // A word heard as its near neighbour.
+  for (let i = 0; i < toks.length; i++) {
+    if (known.has(toks[i]) || NUMBER_TOKEN.test(toks[i]) || /^m\d|^nema\d/.test(toks[i])) continue;
+    for (const v of nearWords(toks[i])) tries.push([...toks.slice(0, i), v, ...toks.slice(i + 1)].join(" "));
+    // Two words run together: "stepfile", "holehere".
+    for (let k = 2; k < toks[i].length - 1; k++) {
+      const [a, b] = [toks[i].slice(0, k), toks[i].slice(k)];
+      if (known.has(a) && known.has(b) && a.length > 2 && b.length > 2) tries.push([...toks.slice(0, i), a, b, ...toks.slice(i + 1)].join(" "));
+    }
+  }
+  // One extra word nobody needs: "a plate of 96 by 64".
+  // Not in a question: "how much does a car weigh" is not about the part with "car" taken out.
+  if (toks.length >= 3 && !QUESTION.test(text)) for (let i = 0; i < toks.length; i++) if (!known.has(toks[i]) && !NUMBER_TOKEN.test(toks[i]) && toks[i].length <= 4) tries.push([...toks.slice(0, i), ...toks.slice(i + 1)].join(" "));
+  for (const t of tries.slice(0, 60)) {
+    const r = repairedResult(t, raw) ?? repairedResult(applyFixes(t, DROPPED), raw);
+    if (r) return r;
+  }
+  return null;
+}
+
+export function parse(raw: string, opts?: ParseOptions): ParseResult {
+  const before = LENIENT;
+  LENIENT = !!opts?.lenient;
+  try {
+    const r = parseOnce(raw);
+    if (r.ok || !LENIENT || typeof raw !== "string" || raw.length > MAX_LENGTH) return r;
+    return repaired(raw) ?? r;
+  } finally {
+    LENIENT = before;
+  }
+}
+
+function parseOnce(raw: string): ParseResult {
   if (typeof raw !== "string" || raw.length > MAX_LENGTH) return NOTHING("");
   const marked = tidy(raw);
   const normalized = unmark(marked);
@@ -1358,6 +2040,26 @@ export function parse(raw: string): ParseResult {
 
   const bare = BARE_CORRECTION.exec(normalized);
   if (bare) return { ok: true, commands: [{ type: "edit", target: { by: "last" }, value: Number(bare[1]) }], normalized };
+  // "Actually, 120 by 100": two sizes with nothing to say what they belong to. Ask rather than guess.
+  const pair = new RegExp(`^(?:no |make it |make that )?${N} by ${N}$`).exec(normalized);
+  if (pair && LENIENT) return NOTHING(normalized, `Make which one ${pair[1]} by ${pair[2]}? Say make the plate ${pair[1]} by ${pair[2]}.`);
+  // "No, M6" or, said to the app, "hmm, actually M6" (the "actually" is gone by now): the last step, at that size.
+  const bareSpec = /^((?:(?:no|nope|sorry|wait|i mean|i meant|make that) )*)m(\d+(?:\.\d+)?)$/.exec(normalized);
+  if (bareSpec && (bareSpec[1] || LENIENT)) {
+    const key = `M${bareSpec[2]}`;
+    return METRIC[key] ? { ok: true, commands: [{ type: "edit", target: { by: "last" }, spec: key }], normalized } : NOTHING(normalized, unknownSize(key));
+  }
+  // "Hole here M4, no M5", "slot here 20 by 5, no, 20 by 6": the same correction for a screw size or a size pair.
+  const taken = "(?:no|nope|sorry|wait|i mean|i meant|or rather)(?: (?:no|sorry|i mean|i meant))*";
+  const fixSpec = new RegExp(`^(.*\\bm\\d+(?:\\.\\d+)?\\b.*?) ${taken} (m\\d+(?:\\.\\d+)?)$`).exec(normalized);
+  const fixDims = new RegExp(`^(.*\\d by -?\\d.*?) ${taken} (-?\\d+(?:\\.\\d+)? by -?\\d+(?:\\.\\d+)?)$`).exec(normalized);
+  for (const [m, shape] of [[fixSpec, /\bm\d+(?:\.\d+)?\b/g], [fixDims, /-?\d+(?:\.\d+)? by -?\d+(?:\.\d+)?/g]] as const) {
+    if (!m) continue;
+    const at = [...m[1].matchAll(shape)].at(-1);
+    if (!at || at.index === undefined) continue;
+    const r = parseOnce(`${m[1].slice(0, at.index)}${m[2]}${m[1].slice(at.index + at[0].length)}`);
+    if (r.ok) return { ...r, normalized };
+  }
   const fix = CORRECTION.exec(normalized);
   if (fix) {
     // Said again with the new number in place of the last one before the correction.
@@ -1365,7 +2067,7 @@ export function parse(raw: string): ParseResult {
     const at = [...head.matchAll(new RegExp(N, "g"))].at(-1);
     if (at && at.index !== undefined) {
       const again = `${head.slice(0, at.index)}${at[0].replace(at[1], fix[2])}${head.slice(at.index + at[0].length)}`;
-      const r = parse(again);
+      const r = parseOnce(again);
       if (r.ok) return { ...r, normalized };
     }
   }

@@ -8,7 +8,12 @@ import { ResultCard } from "./components/ResultCard";
 import { StepsPanel } from "./components/StepsPanel";
 import { TopBar } from "./components/TopBar";
 import { ViewToolbar } from "./components/ViewToolbar";
-import { checkpointKey, loadCheckpoint } from "./demo";
+import { LinterHud, runAutoFix } from "./components/LinterHud";
+import { checkpointKey, loadCheckpoint, loadDemoPart } from "./demo";
+import type { Process } from "../core/types";
+
+/** Alt+1, Alt+2, Alt+3: the order of the process control in the top bar. */
+const PROCESS_BY_KEY: Process[] = ["fdm", "laser", "cnc"];
 import { handleExec } from "./exec";
 import { watchPadding } from "./layout";
 import { toggleRace } from "./race";
@@ -64,6 +69,21 @@ function useShortcuts() {
         }
       }
 
+      // The linter's stage keys, for when the microphone fails mid-demo: Alt+1/2/3 picks the
+      // process, Alt+F runs Auto-Fix, Alt+0 loads the demo part. By physical key, Alt alone.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.getModifierState("AltGraph")) {
+        const digit = /^(?:Digit|Numpad)([0-3])$/.exec(e.code)?.[1];
+        const stage = digit !== undefined ? Number(digit) : e.code === "KeyF" ? -1 : null;
+        if (stage !== null) {
+          e.preventDefault();
+          if (e.repeat) return;
+          if (stage === 0) void loadDemoPart();
+          else if (stage === -1) runAutoFix();
+          else act({ type: "process", process: PROCESS_BY_KEY[stage - 1] });
+          return;
+        }
+      }
+
       if (mod && !e.altKey && (key === "z" || key === "y")) {
         // Inside a field with text, Ctrl+Z belongs to the text.
         if (isOtherTextEntry(active) || (active === bar && bar?.value)) return;
@@ -98,7 +118,9 @@ export function App() {
       <main className="stage">
         <ViewportHost />
         <ViewToolbar />
-        <RaceHud />
+        {hasPart && <LinterHud />}
+        {/* The presenter's race clock: off unless switched on in Settings or with Ctrl+Alt+T. */}
+        {hud && <RaceHud />}
         {!hasPart && !restoring && <EmptyState />}
         {!hasPart && restoring && (
           <div className="restoring" data-testid="restoring">

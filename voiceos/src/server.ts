@@ -103,6 +103,8 @@ const SCENE_MAX = 60000;
 
 function trimResult(r: WireResult): Record<string, unknown> {
   const out: Record<string, unknown> = { type: r.type, say: r.say, changed: r.changed };
+  // A design problem the change brought in: the model should tell the user and offer fix_design_issue.
+  if (r.alert) out.design_alert = r.alert;
   if (!r.data) return out;
   // The picture travels as an image block, not as text.
   const { image: _image, ...data } = r.data;
@@ -132,6 +134,40 @@ function transportMessage(res: ExecResponse, url: string): string {
 
 const understood = (results: WireResult[]) => results.length > 0 && results.some((r) => r.type !== "unknown");
 
+// ------------------------------------------------------------------ reading a sentence
+
+/** What the parser made of a sentence, plus the repaired words when it had to fix some (src/core/parser.ts). */
+type Heard = ReturnType<typeof parse> & { heardAs?: string };
+const parseWith = parse as (raw: string, opts?: { lenient?: boolean }) => Heard;
+
+/**
+ * Read a sentence the way the person meant it. Strict, the parser's gate,
+ * unless the Spoken Parts tab has focus: then the person is clearly talking
+ * to the app, and a misheard, dropped or merged word ("Startup plate 96x64 3
+ * thick") is forgiven. A tab that is only on screen stays strict, because the
+ * sentence may be meant for the page in front.
+ *
+ * `commands` is set when the forgiving reading differs from the strict one:
+ * the tab must then run those commands, because it would read the raw words
+ * strictly and miss them.
+ */
+function hear(text: string, focused: boolean): { parsed: Heard; commands?: Command[] } {
+  const strict = parseWith(text);
+  // "Start the clock" belongs to the tab's shell; never bend it into a CAD command.
+  if (!focused || isClockSentence(text)) return { parsed: strict };
+  const lenient = parseWith(text, { lenient: true });
+  if (!lenient.ok || !lenient.commands.length) return { parsed: strict };
+  if (strict.ok && JSON.stringify(strict.commands) === JSON.stringify(lenient.commands)) return { parsed: strict };
+  return { parsed: lenient, commands: lenient.commands };
+}
+
+/** The repaired sentence in front of the app's answer, so the person sees what was understood. */
+function withHeard(say: string, heardAs: string | undefined): string {
+  const heard = heardAs?.trim();
+  if (!heard || say.toLowerCase().includes(heard.toLowerCase())) return say;
+  return `I heard "${heard}". ${say}`.trim();
+}
+
 // ------------------------------------------------------------------ tools
 
 async function runTool(tool: ToolDef, args: Record<string, unknown>): Promise<ToolResult> {
@@ -140,7 +176,9 @@ async function runTool(tool: ToolDef, args: Record<string, unknown>): Promise<To
     const plan = planTool(tool.name, args);
 
     // The transcript hook may have run this very request already; see takeHookRun.
-    const planned = plan.kind === "commands" ? plan.commands : plan.kind === "text" ? parse(plan.text).commands : [];
+    // The agent is talking to the app on purpose, so its words are read the forgiving way.
+    const heard = plan.kind === "text" ? hear(plan.text, true) : null;
+    const planned = plan.kind === "commands" ? plan.commands : heard ? heard.parsed.commands : [];
     const earlier = takeHookRun(planned);
     if (earlier) {
       const ran = await earlier;
@@ -188,7 +226,8 @@ async function runTool(tool: ToolDef, args: Record<string, unknown>): Promise<To
       return failure("The Spoken Parts tab is hidden. Bring it to the front, then say that again.");
     }
 
-    const request = plan.kind === "commands" ? { commands: plan.commands } : { text: plan.text };
+    // Words the tab would read strictly and miss go as the commands they were understood as, with the words for the display.
+    const request = plan.kind === "commands" ? { commands: plan.commands } : heard?.commands ? { text: plan.text, commands: heard.commands } : { text: plan.text };
     // A tool call lands seconds after the sentence; by now the mouse has moved on. The app took a
     // snapshot of the pointer when the transcript hook fired, and this asks it to use that.
     // Longer than the kernel's own limit for a rebuild, so a script that runs too long comes back with
@@ -248,7 +287,10 @@ function finish(tool: ToolDef, plan: ToolPlan, args: Record<string, unknown>, re
     }
   }
   const images = results.map((r) => r.data?.image).filter((v): v is string => typeof v === "string" && IMAGE_URL.test(v));
-  return success(data, resultCard(results, res.state, files), images);
+  const out = success(data, resultCard(results, res.state, files), images);
+  // A snapshot of the view rides along as an image the model can look at.
+  for (const r of results) if (r.image?.data) (out.content as unknown[]).push({ type: "image", data: r.image.data, mimeType: r.image.mime });
+  return out;
 }
 
 // A transcript hook that answers after VoiceOS's deadline is ignored: the turn
@@ -414,7 +456,6 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
   hubMark(speechMs);
   if (!fastCommandsOn()) return {};
 
-  const parsed = parse(transcript);
   let status: HubStatus;
   try {
     status = await hubStatus(TRANSCRIPT_STATUS_MS);
@@ -428,6 +469,8 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
     return {};
   }
   const tab = status.active;
+  // Forgiving only while the tab has focus; on screen without focus the gate stays strict.
+  const { parsed, commands: repaired } = hear(transcript, tab.focused);
   const front = hookApp(payload.frontmostApp);
   // The person is working somewhere else: the sentence is not ours to take, and VoiceOS carries on as if this app were not installed.
   if (!hookTakes("transcript", tab, front, parsed.ok ? parsed.commands : undefined)) {
@@ -450,10 +493,10 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
     return { additionalContext: context };
   }
 
-  const pending = startExec({ source: "hook", text: transcript, speechMs, timeoutMs: HOOK_EXEC_MS });
+  const pending = startExec({ source: "hook", text: transcript, ...(repaired ? { commands: repaired } : {}), speechMs, timeoutMs: HOOK_EXEC_MS });
   hookTurn = { at: Date.now(), left: [...parsed.commands], pending };
   const raced = await raceExec(pending, TRANSCRIPT_ANSWER_BY_MS - ms(t0), "hook transcript", t0);
-  const kinds = clock ? "clock" : parsed.commands.map((c) => c.type).join("+");
+  const kinds = `${clock ? "clock" : parsed.commands.map((c) => c.type).join("+")}${repaired ? `, heard as "${parsed.heardAs ?? ""}"` : ""}`;
   if (!raced.done) {
     // A measurement or an export is only worth its card. Leave the turn to the intent or the agent:
     // its tool call is matched to this run (takeHookRun) and returns the card when the work is done.
@@ -462,7 +505,7 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
       return { additionalContext: `${context}\nSpoken Parts is already running "${transcript}". Call the matching Spoken Parts tool once to get its result; it will not run twice.` };
     }
     log(`hook transcript ${ms(t0)}ms (status ${statusMs}ms) -> handled, still running (${kinds})`);
-    const text = describeRequest(parsed.commands);
+    const text = withHeard(describeRequest(parsed.commands), repaired ? parsed.heardAs : undefined);
     return { decision: "handled", responseText: text, view: { blocks: noteCard(text) }, reason: `cad command still running: ${kinds}` };
   }
   if ("err" in raced || !raced.res.ok || !understood(raced.res.results ?? [])) {
@@ -473,7 +516,7 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
     return { additionalContext: context };
   }
   const results = raced.res.results;
-  const responseText = clip(joinSay(results), 2000) ?? "Done.";
+  const responseText = clip(withHeard(joinSay(results), repaired ? parsed.heardAs : undefined), 2000) ?? "Done.";
   log(`hook transcript ${ms(t0)}ms (status ${statusMs}ms, app ${raced.res.ms ?? "?"}ms) -> handled (${kinds})`);
   return { decision: "handled", responseText, view: { blocks: resultCard(results, raced.res.state, collectFiles(results)) }, reason: `cad command: ${kinds}` };
 }
@@ -484,11 +527,12 @@ async function onDictation(payloadJson: unknown): Promise<HookResult> {
   const payload = readPayload(payloadJson);
   // The polished text is what would be pasted; the raw transcript is the fallback when polishing bent a command out of shape.
   const candidates = [payload.text, payload.rawTranscript].filter((v): v is string => typeof v === "string" && v.trim() !== "");
-  const text = candidates.find((c) => {
-    const p = parse(c);
-    return p.ok && !p.commands.some((cmd) => cmd.type === "export" && !!cmd.send);
-  });
-  if (!text) return {};
+  const takeable = (p: Heard) => p.ok && p.commands.length > 0 && !p.commands.some((cmd) => cmd.type === "export" && !!cmd.send);
+  // Strict first; a sentence only the forgiving reading understands is worth asking the hub about,
+  // since it is ours to take only if the tab turns out to have focus.
+  const strictText = candidates.find((c) => takeable(parseWith(c)));
+  const maybe = strictText ?? candidates.find((c) => !isClockSentence(c) && takeable(parseWith(c, { lenient: true })));
+  if (!maybe) return {};
 
   let status: HubStatus;
   try {
@@ -504,11 +548,20 @@ async function onDictation(payloadJson: unknown): Promise<HookResult> {
   }
   // Dictation is on its way into whatever is in front, so it is only ours when that is Spoken Parts.
   const target = hookApp(payload.targetApp);
-  if (!hookTakes("dictation", status.active, target, parse(text).commands)) {
+  const focused = status.active.focused;
+  // With the tab focused, every candidate is read the forgiving way; otherwise only a strict reading counts.
+  const text = focused ? candidates.find((c) => takeable(hear(c, true).parsed)) : strictText;
+  if (!text) {
+    log(`hook dictation ${statusMs}ms -> continue (understood only by the forgiving reading, and the tab has no focus)`);
+    return {};
+  }
+  const { parsed, commands: repaired } = hear(text, focused);
+  if (!hookTakes("dictation", status.active, target, parsed.commands)) {
     log(`hook dictation ${statusMs}ms -> continue (${status.active.visible ? `tab on screen without focus, ${appLabel(target)} in front` : "tab hidden"})`);
     return {};
   }
-  const raced = await raceExec(startExec({ source: "dictation", text: text.trim(), timeoutMs: HOOK_EXEC_MS }), DICTATION_ANSWER_BY_MS - ms(t0), "hook dictation", t0);
+  const request = { source: "dictation" as const, text: text.trim(), ...(repaired ? { commands: repaired } : {}), timeoutMs: HOOK_EXEC_MS };
+  const raced = await raceExec(startExec(request), DICTATION_ANSWER_BY_MS - ms(t0), "hook dictation", t0);
   if (raced.done && ("err" in raced || !raced.res.ok || !understood(raced.res.results ?? []))) {
     log(`hook dictation ${ms(t0)}ms (status ${statusMs}ms) -> continue (the app did not take it)`);
     return {};
@@ -533,7 +586,13 @@ async function hookAnswer(name: string, run: () => Promise<HookResult>): Promise
 const server = new McpServer(
   { name: "spoken-parts", version: VERSION },
   {
-    instructions: SERVER_INSTRUCTIONS,
+    instructions: [
+      SERVER_INSTRUCTIONS,
+      "",
+      "- Hardware linter, ESLint for physical parts: \"check this for 3D printing\", \"lint it for CNC\", \"switch to laser cutting\", \"can I mill this\" -> lint_for_process (3d_print, laser_cut or cnc). \"Fix it\", \"fix it for laser cutting\", \"auto-fix\", \"make it printable\" -> auto_fix_for_process (with process when one is named). Say the result's \"say\" or report.summary as it is.",
+      "- Every tool result can carry design_alert: a new problem the change brought in. Say it in one short sentence and offer auto_fix_for_process.",
+      "- You are a concise hardware copilot: every spoken reply is one sentence of 15 words or fewer, the finding or the fix with its numbers.",
+    ].join("\n"),
   },
 );
 
@@ -590,6 +649,7 @@ log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCom
 
 // Warm the parser and the hub connection so the first hook call is as fast as the rest.
 parse("fillet these 2 mil");
+parseWith("startup plate 96x64 3 thick", { lenient: true });
 void hubStatus(500).then(
   (s) => log(`hub is up, ${s.tabs} tab${s.tabs === 1 ? "" : "s"} connected`),
   () => log("hub is not running yet; it starts with the first command"),

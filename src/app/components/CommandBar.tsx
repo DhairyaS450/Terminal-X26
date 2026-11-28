@@ -4,8 +4,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ClipboardEvent, KeyboardEvent } from "react";
-import { parse } from "../../core/parser";
-import { handleExec, runVoice, voiceTwin } from "../exec";
+import { sayText } from "../boot";
+import { handleExec, parseSpoken, runVoice, voiceTwin } from "../exec";
 import { Icon } from "../icons";
 import { FIRST_SENTENCE } from "../phrases";
 import { isClockSentence } from "../race";
@@ -75,14 +75,18 @@ function selectionText(sel: { faces: number; edges: number }): string | null {
  * there is one, what to try next. It is always there once a command has run,
  * so the card keeps its height and the part under it keeps its place.
  */
-function Before({ entry, hasPart }: { entry: TranscriptEntry | undefined; hasPart: boolean }) {
+function Before({ entry, hasPart, steps }: { entry: TranscriptEntry | undefined; hasPart: boolean; steps: number }) {
   if (!entry) {
     return (
       <div className="command-before" data-kind="tip" data-testid="command-before">
         <Icon name="pointer" size={12} />
-        {hasPart ? (
+        {hasPart && steps > 1 ? (
           <span className="before-text">
-            Next, point at the part and say <b>hole here, M4</b>
+            Next, say <b>another one here</b>, <b>make it thicker</b> or <b>get rid of that</b>
+          </span>
+        ) : hasPart ? (
+          <span className="before-text">
+            Next, point at the part and say <b>hole here, M4</b> or <b>a small hole here</b>
           </span>
         ) : (
           <span className="before-text">
@@ -117,6 +121,7 @@ export function CommandBar() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const hasPart = useApp((s) => s.part.hasPart);
+  const stepCount = useApp((s) => s.part.steps.length);
   const [heard, setHeard] = useState(false);
 
   const valueRef = useRef("");
@@ -176,15 +181,15 @@ export function CommandBar() {
       const before = pending.current;
       pending.current = null;
       if (before && Date.now() - before.at < PENDING_MS && !isClockSentence(text)) {
-        const alone = parse(text);
+        const alone = parseSpoken(text);
         if (!(alone.ok && alone.commands.length)) {
           const joined = `${before.text} ${text}`;
-          const both = parse(joined);
+          const both = parseSpoken(joined);
           if (both.ok && both.commands.length) sentence = joined;
         }
       }
       remember(sentence);
-      const parsed = parse(sentence);
+      const parsed = parseSpoken(sentence);
       if (!parsed.ok && parsed.hint) pending.current = { text: sentence, at: Date.now() };
       // People point first and finish the sentence later; the paste lands after VoiceOS has tidied it.
       const words = sentence.split(/\s+/).length;
@@ -373,7 +378,7 @@ export function CommandBar() {
     <div className="command">
       <div className="command-card" data-state={state} data-ok={bar.phase === "done" ? bar.ok : undefined} ref={cardRef}>
         {bar.phase === "done" && <span className="command-flash" key={`flash-${bar.id}`} data-ok={bar.ok} aria-hidden="true" />}
-        {showResult && <Before entry={before} hasPart={hasPart} />}
+        {showResult && <Before entry={before} hasPart={hasPart} steps={stepCount} />}
         {showResult && (
           <div className="command-result" key={bar.id} data-ok={bar.ok} data-phase={bar.phase} data-testid="command-result" aria-live="polite">
             <div className="command-heard">
@@ -381,6 +386,11 @@ export function CommandBar() {
                 {ORIGIN_LABEL[bar.origin]}
               </span>
               {bar.origin !== "click" && bar.text && <span className="heard-text">{bar.text}</span>}
+              {bar.origin !== "click" && bar.heardAs && (
+                <span className="heard-as" data-testid="heard-as" title="The words were repaired to this">
+                  understood as: {bar.heardAs}
+                </span>
+              )}
               <span className="chips">
                 {bar.chips.map((chip, i) => (
                   <span className="chip" key={`${chip}-${i}`} data-tone={chip === "not sent" ? "warn" : undefined} style={{ animationDelay: `${Math.min(i, 6) * 35}ms` }}>
@@ -407,12 +417,29 @@ export function CommandBar() {
                 </>
               )}
             </div>
+            {bar.phase === "done" && !bar.ok && !!bar.suggest?.length && (
+              <div className="command-suggest" data-testid="suggestions">
+                <span className="suggest-label">Try</span>
+                {bar.suggest.map((sg) => (
+                  <button
+                    type="button"
+                    className="suggest-chip"
+                    data-testid="suggestion"
+                    key={sg.text}
+                    // Pointing happened before the click, so a pointed phrase looks back for it.
+                    onClick={() => sayText(sg.text, sg.pointer ? { pointerWindowMs: 12000 } : {})}
+                  >
+                    {sg.text}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         <div className="command-row">
           <span className="command-mic" aria-hidden="true">
-            <Icon name="mic" size={20} />
+            <Icon name="mic" size={22} />
           </span>
           <input
             ref={inputRef}

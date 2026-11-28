@@ -3,6 +3,8 @@
 // manifest VoiceOS reads, the MCP server that answers, and the tests can never
 // disagree. Pure TypeScript: no Node or browser APIs.
 
+import { findProcess } from "./dfm";
+import { lintProcessOf, toProcess } from "./linter";
 import { wordsToDigits } from "./numbers";
 import { findKit, findMaterial, KITS, MATERIALS, METRIC } from "./standards";
 import type {
@@ -18,6 +20,8 @@ import type {
   HoleFit,
   InspectQuestion,
   OrbitDir,
+  IssueRule,
+  Process,
   ViewName,
   Where,
 } from "./types";
@@ -84,13 +88,18 @@ export interface IntentDef {
 
 // ------------------------------------------------------------------ vocabulary
 
-const SHAPES = ["plate", "l_bracket", "disc"] as const;
+const SHAPES = ["plate", "l_bracket", "disc", "phone_stand"] as const;
+const PROCESS_NAMES = ["3d_print", "laser", "cnc"] as const;
+/** The hardware linter's names for the three ways of making a part (src/core/linter.ts). */
+const LINT_NAMES = ["3d_print", "laser_cut", "cnc"] as const;
+const ISSUES = ["worst", "all", "tip_over", "flex", "thin_wall", "hole_edge", "hole_fit", "small_hole", "sharp_corner", "narrow_slot", "flat_only"] as const;
 const FACES = ["pointer", "top", "bottom", "front", "back", "left", "right"] as const;
 const EDGES = ["pointer", "all", "vertical", "outline", "top", "bottom", "holes"] as const;
 const FITS = ["clearance", "close", "tap"] as const;
 const VIEWS = ["top", "bottom", "front", "back", "left", "right", "iso", "flip", "fit"] as const;
+const LOOK_VIEWS = ["iso", "top", "bottom", "front", "back", "left", "right"] as const;
 const DISPLAYS = ["shaded", "wireframe", "xray", "dimensions", "grid"] as const;
-const QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary"] as const;
+const QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary", "parameters"] as const;
 const DIMENSIONS = ["length", "width", "thickness", "height", "diameter"] as const;
 const FORMATS = ["stl", "step", "dxf"] as const;
 const EDIT_PARAMS = ["radius", "diameter", "depth", "distance", "length", "width", "thickness", "spacing", "count", "size", "height", "inset", "angle", "rows", "columns"] as const;
@@ -123,11 +132,12 @@ export const TOOLS: ToolDef[] = [
     name: "create_part",
     title: "New part",
     description:
-      'Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick" or "begin a new part". All lengths are millimetres: convert inches and centimetres before calling.',
+      'Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick" or "begin a new part". A part already open is kept on the parts shelf, never thrown away. All lengths are millimetres: convert inches and centimetres before calling.',
     inputSchema: {
       type: "object",
       properties: {
-        shape: str('The base shape: "plate" (flat rectangle), "l_bracket" (two legs at a right angle) or "disc" (round plate).', SHAPES),
+        shape: str('The base shape: "plate" (flat rectangle), "l_bracket" (two legs at a right angle), "disc" (round plate) or "phone_stand" (a desk stand for a phone or tablet: a base, a front lip and a leaning back rest; every size has a default, so "make me a phone stand" needs no numbers; width 140 or more makes it a tablet stand).', SHAPES),
+        angle: num("Phone stand only: how far the back rest leans, in degrees up from the desk. 90 is upright, 65 is the default."),
         length: num(`Plate: size along X, the first number people say. L-bracket: length of the base leg. ${MM}`),
         width: num(`Plate: size along Y, the second number. L-bracket: how wide the bracket is. ${MM}`),
         thickness: num(`Material thickness. ${MM} Leave out to use the app default.`),
@@ -267,7 +277,7 @@ export const TOOLS: ToolDef[] = [
     name: "edit_feature",
     title: "Change a step",
     description:
-      'Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature or an object made with run_script. Use when the user says "make it 10 longer", "change the thickness to 5", "make that hole M5", "change the fillet radius to 3", "make step 2 deeper by 1", "delete the last one", "delete this", "make this hole M5", "remove the chamfer", "move that hole left 5", "move the boss 10 right" or "raise the rib 2". An object made with run_script is feature "script" or its step number; its params change with script_param. Numbers are millimetres.',
+      'Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature or an object made with run_script. Use when the user says "make it 10 longer", "change the thickness to 5", "make that hole M5", "change the fillet radius to 3", "make step 2 deeper by 1", "delete the last one", "delete this", "get rid of that", "make this hole M5", "remove the chamfer" or "move that hole left 5", "move the boss 10 right", "raise the rib 2". With no number ("make it thicker", "make that hole bigger", "a bit shorter") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.',
     inputSchema: {
       type: "object",
       properties: {
@@ -289,6 +299,7 @@ export const TOOLS: ToolDef[] = [
         dimension: str('With "resize": which base dimension. Longer or shorter is "length", wider or narrower is "width", thicker or thinner is "thickness", taller is "height".', DIMENSIONS),
         direction: str('With "move": which way, as seen from above ("up" is toward the back, "down" toward the front). "raise" and "lower" move an object made with run_script up or down along Z.', ["left", "right", "up", "down", "raise", "lower"]),
         distance: num('With "move": how far, in millimetres.'),
+        bigger: bool('With "change" or "resize" when the user gave no number: true for bigger, longer, wider, thicker, taller or deeper ("make it thicker"); false for smaller, shorter, narrower or thinner. Leave out value and delta then.'),
       },
     },
   },
@@ -400,6 +411,89 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "check_design",
+    title: "Check the design",
+    description:
+      'Check the part in Spoken Parts against physics and against the way it will be made, and say what is wrong with it: a stand that tips over when the screen is tapped, a back rest that wobbles, a wall too thin to print, a hole too close to an edge, inside corners a cutter cannot reach, a shape a laser cannot cut, a part too big for the bed. Use when the user says "check the design", "will it tip over", "is it printable", "check it for laser cutting", "is it strong enough", "what is wrong with it" or "is it ready to make". Each problem comes back with its measured numbers and, where there is one, the one-step repair that fix_design_issue applies. The app also runs these checks by itself after every change and names a new problem in the result of the tool that caused it. Read only.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        process: str('How the part will be made: "3d_print" (FDM printing), "laser" (laser or waterjet cut from flat sheet) or "cnc" (milled). Leave out to keep the one already set; unset, it follows the material (plastics are printed, sheet goods laser cut, metals milled).', PROCESS_NAMES),
+      },
+    },
+  },
+  {
+    name: "set_parameter",
+    title: "Set a parameter",
+    description:
+      'Set one named number of the part in Spoken Parts and rebuild it. Every size of every step is a parameter with a name: length, width, thickness, height, diameter, and for a phone stand angle, lip and gap; later steps are numbered by kind, as in hole1_diameter, hole1_inset, slot1_width, pocket1_radius, fillet1_radius or pattern1_spacing. Use when the user says "set the angle to 60", "make the lip 15", "set hole 1 diameter to 5", "change the base depth to 110" or names a parameter from list_parameters. Give value or delta. Lengths are millimetres, angles degrees.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: str('The parameter, e.g. "angle", "thickness" or "hole1_diameter". Everyday words for the base sizes also work ("lean", "wall", "base depth"). Use list_parameters when unsure.'),
+        value: num("The new value: millimetres, degrees for an angle, a plain number for a count."),
+        delta: num('How much to add instead; negative to take away. "5 more" is 5.'),
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "fix_design_issue",
+    title: "Fix a design problem",
+    description:
+      'Repair a problem that check_design found on the part in Spoken Parts, using the repair the app worked out from the numbers: lengthen the base so a stand stops tipping, thicken a wall, move a hole in from the edge, round the inside corners of a pocket, open up a hole too small to print. Use when the user says "fix it", "fix that", "fix the thin wall", "stop it tipping over" or "fix everything". One call is one undo, whatever it changed. Leave issue out to repair the worst problem.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        issue: str('Which problem to repair: "worst" (default), "all" (every problem that has a repair), or one kind as named by check_design.', ISSUES),
+      },
+    },
+  },
+  {
+    name: "lint_for_process",
+    title: "Lint for a process",
+    description:
+      'The hardware linter: check the part in Spoken Parts against one way of making it and say exactly what fails. "3d_print" checks walls under 2.4 mm, holes nearer the edge than 1.5 times their diameter or 2 mm, and bolt holes without 0.25 mm clearance; "laser_cut" checks webs under 2.5 mm, holes and tab slots with no kerf allowance, and holes within 2.5 mm of the edge; "cnc" checks walls under 2 mm, inside corners sharper than a 3.175 mm endmill (R1.6) and holes within 2.5 mm of the edge. Switches the app to that process: failing faces glow red on the part. Use for "check this for 3D printing", "lint it for CNC", "switch to laser cutting", "can I mill this", "is it printable". Returns a report: passed, a summary to say aloud, and each issue with its rule and the fix auto_fix_for_process would apply. Read only.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        process: str('How it will be made: "3d_print" (FDM printing), "laser_cut" (laser cut from 3 mm sheet) or "cnc" (3-axis milling, 3.175 mm endmill).', LINT_NAMES),
+      },
+      required: ["process"],
+    },
+  },
+  {
+    name: "auto_fix_for_process",
+    title: "Auto-fix for a process",
+    description:
+      'Auto-Fix: apply every repair the hardware linter worked out for the part in Spoken Parts, rebuild it and lint it again, so it turns from red to green: thicken the wall to 3 mm, open bolt holes to clearance (M3 to 3.3), add laser kerf (+0.2 mm), move holes in from the edge, round inside corners to R2 for the cutter. Use for "fix it", "fix it for laser cutting", "auto-fix", "make it printable", "make it manufacturable for CNC". One call is one undo: "undo" brings the flawed part back to compare. Returns the issues before, the report after and every change applied.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        process: str('Switch to this process first: "3d_print", "laser_cut" or "cnc". Leave out to fix for the process already chosen.', LINT_NAMES),
+      },
+    },
+  },
+  {
+    name: "list_parameters",
+    title: "List the parameters",
+    description:
+      'List every named parameter of the part in Spoken Parts with its value, unit, step and allowed range: everything set_parameter can change. Use when the user asks "what can I change", "list the parameters", "what are the dimensions of each step" or before set_parameter when the name is not known. Read only.',
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "look_at_part",
+    title: "Look at the part",
+    description:
+      'Take a picture of the part as it is on screen in Spoken Parts and look at it: the view the user sees, dimension labels included, from the current camera or from a named side. Use when you need to see the shape to answer or to check your own work: "what does it look like", "does that look right", "show me the front", "take a picture of it", and after several changes before telling the user the part is done. The picture comes back as an image, and is also saved as a PNG in the Spoken Parts folder: the result gives its path, so it can be attached with the user\'s Slack, Google Drive or Gmail tools ("send a picture of it to the build channel"). The part itself is not changed.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: str('Where to look from before the picture is taken: "iso" (the 3D view), "top", "bottom", "front", "back", "left" or "right". Leave out to keep the camera where the user has it.', LOOK_VIEWS),
+      },
+    },
+  },
+  {
     name: "get_part_state",
     title: "Read the part",
     description:
@@ -410,7 +504,7 @@ export const TOOLS: ToolDef[] = [
     name: "run_cad_command",
     title: "Run a CAD command",
     description:
-      'Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app\'s own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Give real numbers in millimetres ("make it a bit bigger" -> "make it 10 longer"). If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.',
+      'Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app\'s own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Also for repeating the last hole, slot, pocket or kit step where the user points ("another one here", "one more", "same again"), and for the parts shelf, where every part made earlier is kept ("list the parts", "open part 1", "next part", "previous part", "delete part 2"). The app also takes "make it thicker" or "make that hole bigger" with no number and picks the step itself. Keep the user\'s words when they fit; give real numbers only when the user did. If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.',
     inputSchema: {
       type: "object",
       properties: {
@@ -626,8 +720,14 @@ export function matchEnum<T extends string>(raw: string, allowed: readonly T[], 
  * by the mappers and, before validation, by the MCP server, so a synonym is
  * never refused at the door and then accepted inside.
  */
+const LINT_SYNONYMS: Record<string, string> = {
+  "3d": "3d_print", "3d print": "3d_print", "3d printing": "3d_print", "3d printed": "3d_print", print: "3d_print", printing: "3d_print", printer: "3d_print", fdm: "3d_print", fff: "3d_print",
+  laser: "laser_cut", "laser cut": "laser_cut", "laser cutting": "laser_cut", "laser cutter": "laser_cut", lasercut: "laser_cut", sheet: "laser_cut",
+  mill: "cnc", milling: "cnc", milled: "cnc", machining: "cnc", machined: "cnc", "cnc milling": "cnc", "cnc machining": "cnc", router: "cnc",
+};
+
 export const SYNONYMS: Record<string, Record<string, string>> = {
-  "create_part.shape": { lbracket: "l_bracket", bracket: "l_bracket", "angle bracket": "l_bracket", "l shaped bracket": "l_bracket", angle: "l_bracket", disk: "disc", circle: "disc", round: "disc", "round plate": "disc", sheet: "plate", panel: "plate", rectangle: "plate", square: "plate", "flat plate": "plate", baseplate: "plate" },
+  "create_part.shape": { stand: "phone_stand", "phone stand": "phone_stand", "tablet stand": "phone_stand", "desk stand": "phone_stand", dock: "phone_stand", "phone dock": "phone_stand", "phone holder": "phone_stand", lbracket: "l_bracket", bracket: "l_bracket", "angle bracket": "l_bracket", "l shaped bracket": "l_bracket", angle: "l_bracket", disk: "disc", circle: "disc", round: "disc", "round plate": "disc", sheet: "plate", panel: "plate", rectangle: "plate", square: "plate", "flat plate": "plate", baseplate: "plate" },
   "extrude_face.mode": { add: "extrude", pull: "extrude", raise: "extrude", boss: "extrude", up: "extrude", out: "extrude", remove: "cut", push: "cut", pocket: "cut", sink: "cut", down: "cut", in: "cut", lower: "cut", subtract: "cut" },
   "extrude_face.face": { this: "pointer", that: "pointer", here: "pointer", selected: "pointer", selection: "pointer", cursor: "pointer", hovered: "pointer", rear: "back", underside: "bottom", under: "bottom", upper: "top" },
   "add_hole.where": { here: "pointer", this: "pointer", there: "pointer", cursor: "pointer", "right here": "pointer", centre: "center", middle: "center", centered: "center", "in the center": "center", "in the centre": "center", corner: "corners", "each corner": "corners", "all corners": "corners", "four corners": "corners", "in the corners": "corners", coordinates: "xy", position: "xy" },
@@ -641,10 +741,10 @@ export const SYNONYMS: Record<string, Record<string, string>> = {
   "add_kit_holes.what": { kit: "grid", "hole grid": "grid", "kit holes": "grid", "kit grid": "grid", pattern: "grid", "hole pattern": "grid", "nema 17": "nema17", "nema-17": "nema17", "nema 23": "nema23", stepper: "nema17", motor: "nema17", "motor mount": "nema17" },
   "add_kit_holes.where": { here: "pointer", this: "pointer", there: "pointer", cursor: "pointer", centre: "center", middle: "center", centered: "center", coordinates: "xy", position: "xy" },
   "add_kit_holes.face": { this: "pointer", that: "pointer", here: "pointer", selected: "pointer", cursor: "pointer", rear: "back", underside: "bottom", upper: "top" },
-  "edit_feature.action": { edit: "change", set: "change", update: "change", modify: "change", adjust: "change", make: "change", remove: "delete", erase: "delete", shift: "move", nudge: "move", scale: "resize", size: "resize", grow: "resize", shrink: "resize" },
+  "edit_feature.action": { edit: "change", set: "change", update: "change", modify: "change", adjust: "change", make: "change", remove: "delete", erase: "delete", "get rid of": "delete", "get rid": "delete", lose: "delete", drop: "delete", shift: "move", nudge: "move", scale: "resize", size: "resize", grow: "resize", shrink: "resize" },
   "edit_feature.feature": { object: "script", objects: "script", body: "script", that: "last", it: "last", previous: "last", this: "pointer", these: "pointer", here: "pointer", selected: "pointer", selection: "pointer", cursor: "pointer", holes: "hole", slots: "slot", pockets: "pocket", cutout: "pocket", fillets: "fillet", round: "fillet", chamfers: "chamfer", bevel: "chamfer", patterns: "pattern", array: "pattern", cut: "extrude", extrusion: "extrude", "kit grid": "grid", "kit holes": "grid" },
-  "edit_feature.parameter": { dia: "diameter", rad: "radius", number: "count", copies: "count", offset: "inset", deep: "depth", long: "length", wide: "width", tall: "height", gap: "spacing", pitch: "spacing" },
-  "edit_feature.dimension": { long: "length", longer: "length", shorter: "length", x: "length", wide: "width", wider: "width", narrower: "width", y: "width", depth: "width", thick: "thickness", thicker: "thickness", thinner: "thickness", z: "thickness", tall: "height", taller: "height", shorter_height: "height" },
+  "edit_feature.parameter": { dia: "diameter", rad: "radius", number: "count", copies: "count", offset: "inset", deep: "depth", deeper: "depth", shallower: "depth", long: "length", wide: "width", tall: "height", gap: "spacing", pitch: "spacing", bigger: "size", larger: "size", smaller: "size" },
+  "edit_feature.dimension": { long: "length", longer: "length", shorter: "length", x: "length", wide: "width", wider: "width", narrower: "width", y: "width", depth: "width", thick: "thickness", thicker: "thickness", thinner: "thickness", z: "thickness", tall: "height", taller: "height", higher: "height", shorter_height: "height" },
   "edit_feature.direction": { west: "left", east: "right", north: "up", forward: "up", south: "down", back: "down", backward: "down", backwards: "down", higher: "raise", lift: "raise", upward: "raise", lower_down: "lower", sink: "lower", downward: "lower" },
   "history.action": { back: "undo", "undo last": "undo", "step back": "undo", goto: "go_to_step", "go to": "go_to_step", "go to step": "go_to_step", rollback: "go_to_step", before: "go_before", "go back before": "go_before", reset: "start_over", clear: "start_over", restart: "start_over", "start again": "start_over", new: "start_over" },
   "history.kind": { holes: "hole", round: "fillet", fillets: "fillet", bevel: "chamfer", chamfers: "chamfer", cut: "extrude", cutout: "pocket", array: "pattern", "kit grid": "grid" },
@@ -658,6 +758,9 @@ export const SYNONYMS: Record<string, Record<string, string>> = {
   "rotate_part.direction": { ccw: "counterclockwise", anticlockwise: "counterclockwise", "anti clockwise": "counterclockwise", "counter clockwise": "counterclockwise", cw: "clockwise" },
   "rotate_part.feature": { script: "object", body: "object", boss: "object", rib: "object", gusset: "object", whole: "part", "whole part": "part", it: "part", model: "part", plate: "part", bracket: "part", disc: "part", everything: "part", this: "pointer", that: "last", here: "pointer", selected: "pointer", cutout: "pocket", window: "pocket", slots: "slot", pockets: "pocket" },
   "set_view.spin": { true: "on", false: "off", start: "on", stop: "off", yes: "on", no: "off" },
+  "lint_for_process.process": LINT_SYNONYMS,
+  "auto_fix_for_process.process": LINT_SYNONYMS,
+  "fix_design_issue.issue": { clearance: "hole_fit", "bolt clearance": "hole_fit", kerf: "hole_fit", "tight hole": "hole_fit", "tight holes": "hole_fit", everything: "all", every: "all", "all of them": "all", first: "worst", next: "worst", it: "worst", that: "worst", this: "worst", tipping: "tip_over", tip: "tip_over", "tips over": "tip_over", stability: "tip_over", wobble: "flex", wobbly: "flex", "thin wall": "thin_wall", wall: "thin_wall", "hole edge": "hole_edge", "edge distance": "hole_edge", "hole clearance": "hole_edge", "small hole": "small_hole", "sharp corner": "sharp_corner", "sharp corners": "sharp_corner", corners: "sharp_corner", slot: "narrow_slot", "narrow slot": "narrow_slot" },
   "inspect_part.question": { weight: "mass", weigh: "mass", heavy: "mass", grams: "mass", dimensions: "size", dimension: "size", "bounding box": "size", big: "size", bed: "fit", fits: "fit", "printer bed": "fit", thinnest: "wall", "wall thickness": "wall", "min wall": "wall", "smallest wall": "wall", "thinnest wall": "wall", "hole count": "holes", "how many holes": "holes", describe: "summary", info: "summary", all: "summary", everything: "summary", overview: "summary" },
 };
 
@@ -709,6 +812,13 @@ function needEnum<T extends string>(args: ToolArgs, key: string, allowed: readon
   const v = readEnum(args, key, allowed, synonyms);
   if (v === undefined) fail(`${key} is required: one of ${allowed.join(", ")}.`);
   return v;
+}
+
+/** The linter's process from a tool's `process` argument, however the model wrote it, as the app's own key. */
+function needLintProcess(args: ToolArgs, tool: string): Process {
+  const named = readEnum(args, "process", LINT_NAMES, synonymsFor(tool, "process")) ?? lintProcessOf(typeof args.process === "string" ? args.process : "");
+  if (!named) fail(`process is required: one of ${LINT_NAMES.join(", ")}.`);
+  return toProcess(named);
 }
 
 /** "M4", "m4", "M 4", "4", 4, "M4 screw" -> "M4". Throws for sizes the app has no data for. */
@@ -781,6 +891,26 @@ export function parseFormats(raw: unknown): ExportFormat[] {
   return out;
 }
 
+const GROWS = /^(?:longer|wider|thicker|taller|higher|deeper|bigger|larger)$/;
+const SHRINKS = /^(?:shorter|narrower|thinner|lower|shallower|smaller)$/;
+
+/**
+ * "Make it thicker" with no number: +1 grows, -1 shrinks. From `bigger`, or
+ * from a comparative a model put in `dimension` or `parameter` ("thicker").
+ * Undefined when neither says which way.
+ */
+function growDirection(a: ToolArgs): 1 | -1 | undefined {
+  const bigger = readBool(a, "bigger");
+  if (bigger !== undefined) return bigger ? 1 : -1;
+  for (const key of ["dimension", "parameter"]) {
+    if (!has(a, key)) continue;
+    const word = String(a[key]).trim().toLowerCase().replace(/^(?:a bit |a little |slightly )/, "");
+    if (GROWS.test(word)) return 1;
+    if (SHRINKS.test(word)) return -1;
+  }
+  return undefined;
+}
+
 // ------------------------------------------------------------------ tool -> commands
 
 /** face_id and edge_ids, from a scene summary: what stands in for the mouse. */
@@ -833,6 +963,10 @@ const MAPPERS: Record<string, Mapper> = {
     const dia = positive(a, "hole_diameter");
     const holes = count !== undefined || spec !== undefined || dia !== undefined ? compact({ count, spec, dia: spec ? undefined : dia }) : undefined;
     // A plate or disc has no height of its own: a model that says "height 3" means the thickness.
+    if (shape === "phone_stand") {
+      // Length is how deep the base is on the desk; height is the length of the back rest.
+      return commands(compact({ type: "create" as const, shape: "stand" as const, length: positive(a, "length"), width: positive(a, "width"), height: positive(a, "height"), thickness: positive(a, "thickness"), angle: positive(a, "angle") }));
+    }
     const thickness = positive(a, "thickness") ?? (shape === "l_bracket" ? undefined : positive(a, "height"));
     if (shape === "disc") return commands(compact({ type: "create" as const, shape: "disc" as const, diameter: positive(a, "diameter") ?? positive(a, "length"), thickness, holes }));
     if (shape === "l_bracket") {
@@ -936,9 +1070,11 @@ const MAPPERS: Record<string, Mapper> = {
     if (action === undefined) {
       if (dim !== undefined && !named) action = "resize";
       else if (has(a, "direction")) action = "move";
-      else if (has(a, "value") || has(a, "delta") || has(a, "screw_size")) action = "change";
+      else if (has(a, "value") || has(a, "delta") || has(a, "screw_size") || has(a, "bigger")) action = "change";
       else fail("action is required: one of change, resize, delete, move.");
     }
+    // "Make it thicker" with no number: which way, from `bigger` or from the comparative word itself.
+    const dir = growDirection(a);
 
     // The base size and a step's number are told apart by what was named, never by guessing:
     // with no step named, "change the thickness to 5" is the part's thickness whatever verb was used.
@@ -952,7 +1088,10 @@ const MAPPERS: Record<string, Mapper> = {
       if (dim === undefined) fail('resize needs "dimension": the length, width, thickness, height or diameter of the whole part.');
       const delta = readNumber(a, "delta");
       const value = positive(a, "value");
-      if (delta === undefined && value === undefined) fail('resize needs "value" (the new size) or "delta" (how much to add), in millimetres.');
+      if (delta === undefined && value === undefined) {
+        if (dir !== undefined) return commands({ type: "resize", dim, dir });
+        fail('resize needs "value" (the new size) or "delta" (how much to add), in millimetres, or "bigger" (true or false) when no number was said.');
+      }
       if (delta === 0) fail("delta must not be zero.");
       return commands(delta !== undefined ? { type: "resize", dim, delta } : { type: "resize", dim, value });
     }
@@ -972,7 +1111,10 @@ const MAPPERS: Record<string, Mapper> = {
     const spec = readSpec(a, "screw_size");
     const delta = readNumber(a, "delta");
     const value = readNumber(a, "value");
-    if (spec === undefined && delta === undefined && value === undefined) fail('change needs "value" (the new number), "delta" (how much to add) or "screw_size".');
+    if (spec === undefined && delta === undefined && value === undefined) {
+      if (dir !== undefined) return commands(compact({ type: "edit" as const, target, param, dir }));
+      fail('change needs "value" (the new number), "delta" (how much to add) or "screw_size", or "bigger" (true or false) when no number was said.');
+    }
     if (delta === 0) fail("delta must not be zero.");
     const scriptParam = has(a, "script_param") ? String(a.script_param).trim() : undefined;
     if (spec !== undefined) return commands(compact({ type: "edit" as const, target, param, spec }));
@@ -1067,6 +1209,45 @@ const MAPPERS: Record<string, Mapper> = {
     return commands(compact({ type: "export" as const, formats, send }));
   },
 
+  check_design(a) {
+    const named = has(a, "process") ? String(a.process) : undefined;
+    const process = named === undefined ? undefined : (findProcess(named.replace(/_/g, " ")) ?? fail(`Unknown process "${named}". Use one of ${PROCESS_NAMES.join(", ")}.`));
+    return commands(compact({ type: "check" as const, process }));
+  },
+
+  lint_for_process(a) {
+    return commands({ type: "process", process: needLintProcess(a, "lint_for_process") });
+  },
+
+  auto_fix_for_process(a) {
+    return commands(has(a, "process") ? { type: "fix", all: true, process: needLintProcess(a, "auto_fix_for_process") } : { type: "fix", all: true });
+  },
+
+  fix_design_issue(a) {
+    const issue = readEnum(a, "issue", ISSUES, synonymsFor("fix_design_issue", "issue")) ?? "worst";
+    if (issue === "all") return commands({ type: "fix", all: true });
+    return commands(issue === "worst" ? { type: "fix" } : { type: "fix", rule: issue as IssueRule });
+  },
+
+  set_parameter(a) {
+    const name = typeof a.name === "string" ? a.name.trim() : "";
+    if (!name) fail('name is required: the parameter to set, e.g. "angle" or "hole1_diameter".');
+    if (name.length > 60) fail("name is too long for a parameter name.");
+    const value = readNumber(a, "value");
+    const delta = readNumber(a, "delta");
+    if (value === undefined && delta === undefined) fail('set_parameter needs "value" (the new number) or "delta" (how much to add).');
+    if (delta === 0) fail("delta must not be zero.");
+    return commands(value !== undefined ? { type: "param", name, value } : { type: "param", name, delta });
+  },
+
+  list_parameters() {
+    return commands({ type: "inspect", q: "parameters" });
+  },
+
+  look_at_part(a) {
+    return commands(compact({ type: "snapshot" as const, view: readEnum<ViewName>(a, "view", LOOK_VIEWS, synonymsFor("set_view", "view")) }));
+  },
+
   get_part_state() {
     return commands({ type: "scene" });
   },
@@ -1120,7 +1301,9 @@ export function planTool(name: string, args: unknown): ToolPlan {
  * that" and "how big is it" are just as likely to be meant for something
  * else, so the hooks take them only when the Spoken Parts tab has focus.
  */
-const GENERIC_TYPES = new Set<Command["type"]>(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "orbit", "select", "inspect"]);
+// "One more", "same again" and "next one" are as generic as "undo": they need the tab focused too.
+// "Check it" and "fix it" are said of anything; they too need the tab focused.
+const GENERIC_TYPES = new Set<Command["type"]>(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "orbit", "select", "inspect", "repeat", "part", "check", "fix", "snapshot"]);
 
 export function isGenericRequest(commands: readonly Command[]): boolean {
   return commands.length > 0 && commands.every((c) => GENERIC_TYPES.has(c.type));
@@ -1131,9 +1314,9 @@ export function createsPart(commands: readonly Command[]): boolean {
   return commands.some((c) => c.type === "create");
 }
 
-/** Steps back through history or removes steps: refused on a tab nobody can see. */
+/** Steps back through history, removes steps or swaps the open part: refused on a tab nobody can see. */
 export function rewritesHistory(commands: readonly Command[]): boolean {
-  return commands.some((c) => c.type === "undo" || c.type === "redo" || c.type === "reset" || c.type === "goto" || c.type === "delete");
+  return commands.some((c) => c.type === "undo" || c.type === "redo" || c.type === "reset" || c.type === "goto" || c.type === "delete" || (c.type === "part" && c.op !== "list"));
 }
 
 /**
@@ -1165,8 +1348,9 @@ const LEAD_FIELDS: Partial<Record<Command["type"], string[]>> = {
   fillet: ["r"],
   chamfer: ["d"],
   kit: ["what"],
-  edit: ["spec", "value", "delta"],
-  resize: ["dim", "value", "delta"],
+  edit: ["spec", "value", "delta", "dir"],
+  resize: ["dim", "value", "delta", "dir"],
+  part: ["op", "n"],
   move: ["dir", "dist"],
   rotate: ["deg", "axis"],
   mirror: ["axis"],
@@ -1208,7 +1392,7 @@ export function describeRequest(commands: readonly Command[]): string {
   const one = (c: Command): string => {
     switch (c.type) {
       case "create":
-        return c.shape === "disc" ? "a new disc" : c.shape === "lbracket" ? "a new L-bracket" : c.length && c.width ? `a new plate ${n(c.length)} by ${n(c.width)}` : "a new plate";
+        return c.shape === "stand" ? "a new phone stand" : c.shape === "disc" ? "a new disc" : c.shape === "lbracket" ? "a new L-bracket" : c.length && c.width ? `a new plate ${n(c.length)} by ${n(c.width)}` : "a new plate";
       case "extrude":
         return c.dist < 0 ? `a ${n(-c.dist)} mm cut` : `a ${n(c.dist)} mm extrude`;
       case "hole":
@@ -1231,6 +1415,10 @@ export function describeRequest(commands: readonly Command[]): string {
         return "the change";
       case "resize":
         return `the new ${c.dim}`;
+      case "repeat":
+        return "another of the same";
+      case "part":
+        return c.op === "list" ? "the list of parts" : c.op === "delete" ? (c.n ? `deleting part ${c.n}` : "deleting this part") : c.op === "open" && c.n ? `opening part ${c.n}` : `the ${c.op === "prev" ? "previous" : "next"} part`;
       case "delete":
         return "the delete";
       case "move":
@@ -1243,6 +1431,14 @@ export function describeRequest(commands: readonly Command[]): string {
         return c.step ? `new code for step ${c.step}` : "the script";
       case "inspect":
         return c.q === "wall" ? "the wall check" : "the measurement";
+      case "check":
+        return "the design check";
+      case "fix":
+        return "the fix";
+      case "param":
+        return "the change";
+      case "snapshot":
+        return "the picture";
       case "export":
         return `the ${c.formats.map((f) => f.toUpperCase()).join(" and ")} export`;
       default:
@@ -1622,13 +1818,23 @@ export function fillTemplate(template: string, values: Record<string, string | n
 /**
  * Recognition hints. VoiceOS shares about ten across all enabled apps, taken
  * round-robin by position, so with other apps installed only the first three
- * or four count: the demo's own words that speech-to-text gets wrong come first.
+ * or four count. So the order is by how badly speech-to-text gets a word wrong
+ * and how much the demo needs it:
+ *   fillet ("filet", "fill it"), chamfer ("chamber"), M4 ("and four", "M for"),
+ *   start a plate ("startup plate", heard on stage), extrude ("exclude"),
+ *   counterbore ("counter board"), goBILDA ("go builder"), L-bracket ("el
+ *   bracket"), NEMA 17 ("Nima"), Spoken Parts ("broken parts").
+ * STL, DXF and the other sizes come after: letters and plain numbers are
+ * written right far more often, and the parser forgives "S T L" and "M 3".
  */
 export const ASR_VOCABULARY: string[] = [
-  "fillet", "M4", "STL", "chamfer", "extrude", "goBILDA", "DXF", "M3", "M5", "counterbore",
-  "Spoken Parts", "L-bracket", "NEMA 17", "NEMA 23", "M2", "M2.5", "M6", "M8", "M10", "STEP file",
+  "fillet", "chamfer", "M4", "start a plate", "extrude", "counterbore", "goBILDA", "L-bracket", "NEMA 17", "Spoken Parts",
+  "STL", "DXF", "kit hole pattern", "M3", "M5", "NEMA 23", "M2", "M2.5", "M6", "M8", "M10", "STEP file", "countersink",
   "wireframe", "x-ray", "cutout", "pocket", "slot", "clearance hole", "tapped hole", "bolt circle", "cross section", "isometric",
   "TETRIX", "REV", "PETG", "PLA", "Delrin", "6061", "polycarbonate", "acrylic", "waterjet", "baseplate",
+  "phone stand", "fix it", "check the design", "3D printing", "laser cutting", "tip over",
+  // VoiceOS takes 50 at most.
+  "CNC",
 ];
 
 // ------------------------------------------------------------------ preview fixtures
@@ -1655,6 +1861,14 @@ export const PREVIEW: Record<string, { args: ToolArgs; expectedGlanceBlocks: num
   set_view: { args: { view: "iso", rotate: "left", degrees: 30 }, expectedGlanceBlocks: 3 },
   inspect_part: { args: { question: "mass", material: "aluminium" }, expectedGlanceBlocks: 3 },
   export_part: { args: { formats: "stl" }, expectedGlanceBlocks: 3 },
+  // Corner holes pulled out to the edge, so the fix has something real to repair.
+  check_design: { args: { process: "cnc" }, expectedGlanceBlocks: 3 },
+  set_parameter: { args: { name: "hole1_inset", value: 3 }, expectedGlanceBlocks: 3 },
+  fix_design_issue: { args: { issue: "all" }, expectedGlanceBlocks: 3 },
+  lint_for_process: { args: { process: "3d_print" }, expectedGlanceBlocks: 3 },
+  auto_fix_for_process: { args: { process: "3d_print" }, expectedGlanceBlocks: 3 },
+  list_parameters: { args: {}, expectedGlanceBlocks: 3 },
+  look_at_part: { args: { view: "iso" }, expectedGlanceBlocks: 3 },
   get_part_state: { args: {}, expectedGlanceBlocks: 3 },
   run_cad_command: { args: { command: "top view" }, expectedGlanceBlocks: 3 },
   look: { args: { view: "iso" }, expectedGlanceBlocks: 3 },

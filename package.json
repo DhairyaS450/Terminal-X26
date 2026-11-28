@@ -12,6 +12,7 @@
     "start": "node server/hub.mjs --open",
     "hub": "node server/hub.mjs",
     "test": "node tests/e2e/full.e2e.mjs",
+    "test:unit": "vitest run",
     "verify": "node voiceos/verify.mjs",
     "e2e": "node tests/e2e/full.e2e.mjs",
     "typecheck": "tsc --noEmit"
@@ -38,6 +39,7 @@
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

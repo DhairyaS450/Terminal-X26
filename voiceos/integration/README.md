@@ -81,7 +81,7 @@ From the Spoken Parts project:
 
 | File | What it is |
 | --- | --- |
-| `voiceos.integration.json` | The manifest: 18 tools, 30 fast intents, hooks, speech vocabulary. |
+| `voiceos.integration.json` | The manifest: 25 tools, 30 fast intents, hooks, speech vocabulary. |
 | `server.ts` | The MCP server, one bundled file. |
 | `voiceos.integration.preview.json` | Safe sample arguments for every tool. |
 | `icon.png` | The app icon. |

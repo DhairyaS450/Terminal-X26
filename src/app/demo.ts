@@ -3,7 +3,8 @@
 // key press instead of the demo. Each checkpoint is built by running the real
 // Commands, through the same path as speech.
 
-import type { Command } from "../core/types";
+import { DEMO_BRACKET } from "../core/demo-part";
+import type { Command, Process } from "../core/types";
 import { chipsFor } from "./chips";
 import { handleExec } from "./exec";
 import type { TranscriptEntry } from "./store";
@@ -44,6 +45,29 @@ export function checkpointKey(e: KeyboardEvent): number {
   const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
   const n = m ? Number(m[1]) : 0;
   return n >= 1 && n <= DEMO_STEPS.length ? n : 0;
+}
+
+/**
+ * The hardware linter's hero part, one click: a 60 x 40 bracket that fails 3D printing, laser
+ * cutting and CNC for real (src/core/demo-part.ts), checked for `process` (default: the one
+ * chosen now, 3D printing when none is). A new part on the shelf; the one before is kept.
+ */
+export async function loadDemoPart(process?: Process): Promise<boolean> {
+  const chosen = process ?? (useApp.getState().part.hasPart ? useApp.getState().part.process : "fdm");
+  const out = await handleExec(
+    { source: "typed", commands: [...DEMO_BRACKET, ...CLEAN_VIEW, { type: "check", process: chosen }] },
+    { silent: true, origin: "demo" },
+  );
+  const failed = out.results.find((r) => !r.ok);
+  if (failed) {
+    toast(`The demo part did not build. ${failed.say}`, "bad");
+    return false;
+  }
+  const check = out.results[out.results.length - 1];
+  const id = newId();
+  // Reads as if "load the demo bracket" had been said: the linter's callout is the answer.
+  setBar({ phase: "done", id, origin: "demo", text: "load the demo bracket", chips: ["Demo part", "Lint"], ok: true, say: check?.say ?? "", ms: null });
+  return true;
 }
 
 export async function loadCheckpoint(n: number): Promise<boolean> {

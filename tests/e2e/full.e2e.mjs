@@ -542,6 +542,9 @@ async function main() {
     const agent = await startServer({ FAST_COMMANDS: "false" });
     servers.push(agent);
 
+    // FULL_E2E_ONLY=reports skips the demo and spec checks (only the start-up checks run).
+    demoAndSpec: {
+    if (process.env.FULL_E2E_ONLY === "reports") break demoAndSpec;
     // ---- Route A: the demo through the transcript hook.
     const a = await demo("hook", fast, agent);
 
@@ -784,6 +787,10 @@ async function main() {
 
     await shot("Z-final.png");
     check("no page errors in the app", pageErrors.length === 0, short(pageErrors, 900));
+    }
+
+    await page.close();
+    await context.close();
   } finally {
     for (const s of servers) await s.client.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
