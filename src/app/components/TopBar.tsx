@@ -7,6 +7,7 @@ import { massText, mm } from "../../core/describe";
 import { KITS, MATERIALS } from "../../core/standards";
 import { act, applyPrefs } from "../boot";
 import { Icon, Mark } from "../icons";
+import { AiSummary } from "./AiSettings";
 import { toggleRace } from "../race";
 import type { SnapMode } from "../store";
 import { useApp } from "../store";
@@ -183,6 +184,8 @@ function Settings() {
               <i />
             </button>
           </div>
+
+          <AiSummary />
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { act, attachViewport } from "./boot";
+import { AiSettings } from "./components/AiSettings";
 import { CommandBar } from "./components/CommandBar";
 import { CheatSheet, EmptyState, Toasts } from "./components/Overlays";
 import { RaceHud } from "./components/RaceHud";
@@ -110,6 +111,7 @@ export function App() {
         <CheatSheet />
       </main>
       <Toasts />
+      <AiSettings />
     </div>
   );
 }

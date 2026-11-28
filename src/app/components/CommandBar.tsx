@@ -314,6 +314,8 @@ export function CommandBar() {
     const focusBar = () => {
       const active = document.activeElement;
       if (active === input || isTextEntry(active)) return;
+      // The AI settings dialog sits over the bar: what is typed there belongs to it.
+      if (useApp.getState().aiOpen) return;
       input.focus({ preventScroll: true });
     };
     const soon = () => window.setTimeout(focusBar, 0);

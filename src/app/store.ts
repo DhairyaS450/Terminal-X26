@@ -119,6 +119,8 @@ interface AppState {
   selection: { faces: number; edges: number };
   cheatOpen: boolean;
   settingsOpen: boolean;
+  /** The AI endpoint dialog (Settings -> AI for free wording). */
+  aiOpen: boolean;
   race: RaceState;
 }
 
@@ -183,6 +185,7 @@ export const useApp = create<AppState>(() => ({
   selection: { faces: 0, edges: 0 },
   cheatOpen: false,
   settingsOpen: false,
+  aiOpen: false,
   race: { visible: false, phase: "ready", startedAt: 0, elapsedMs: 0, sentences: 0 },
 }));
 

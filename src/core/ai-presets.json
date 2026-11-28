@@ -1,0 +1,20 @@
+{
+  "presets": [
+    { "key": "openai", "name": "OpenAI", "baseUrl": "https://api.openai.com/v1", "keyEnv": ["OPENAI_API_KEY"], "keyUrl": "https://platform.openai.com/api-keys" },
+    { "key": "gemini", "name": "Google Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai", "keyEnv": ["GEMINI_API_KEY", "GOOGLE_API_KEY"], "keyUrl": "https://aistudio.google.com/apikey" },
+    { "key": "anthropic", "name": "Anthropic Claude", "baseUrl": "https://api.anthropic.com/v1", "keyEnv": ["ANTHROPIC_API_KEY"], "model": "claude-opus-5-5", "keyUrl": "https://console.anthropic.com/settings/keys" },
+    { "key": "openrouter", "name": "OpenRouter", "baseUrl": "https://openrouter.ai/api/v1", "keyEnv": ["OPENROUTER_API_KEY"], "keyUrl": "https://openrouter.ai/keys" },
+    { "key": "groq", "name": "Groq", "baseUrl": "https://api.groq.com/openai/v1", "keyEnv": ["GROQ_API_KEY"], "keyUrl": "https://console.groq.com/keys" },
+    { "key": "deepseek", "name": "DeepSeek", "baseUrl": "https://api.deepseek.com/v1", "keyEnv": ["DEEPSEEK_API_KEY"], "model": "deepseek-chat", "keyUrl": "https://platform.deepseek.com/api_keys" },
+    { "key": "mistral", "name": "Mistral", "baseUrl": "https://api.mistral.ai/v1", "keyEnv": ["MISTRAL_API_KEY"], "keyUrl": "https://console.mistral.ai/api-keys" },
+    { "key": "xai", "name": "xAI Grok", "baseUrl": "https://api.x.ai/v1", "keyEnv": ["XAI_API_KEY"], "keyUrl": "https://console.x.ai" },
+    { "key": "together", "name": "Together AI", "baseUrl": "https://api.together.xyz/v1", "keyEnv": ["TOGETHER_API_KEY"], "keyUrl": "https://api.together.ai/settings/api-keys" },
+    { "key": "qwen", "name": "Qwen (DashScope)", "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1", "keyEnv": ["DASHSCOPE_API_KEY"], "keyUrl": "https://dashscope.console.aliyun.com/apiKey" },
+    { "key": "moonshot", "name": "Moonshot Kimi", "baseUrl": "https://api.moonshot.cn/v1", "keyEnv": ["MOONSHOT_API_KEY"], "keyUrl": "https://platform.moonshot.cn/console/api-keys" },
+    { "key": "zhipu", "name": "Zhipu GLM", "baseUrl": "https://open.bigmodel.cn/api/paas/v4", "keyEnv": ["ZHIPUAI_API_KEY", "ZHIPU_API_KEY"], "keyUrl": "https://open.bigmodel.cn/usercenter/apikeys" },
+    { "key": "siliconflow", "name": "SiliconFlow", "baseUrl": "https://api.siliconflow.cn/v1", "keyEnv": ["SILICONFLOW_API_KEY"], "keyUrl": "https://cloud.siliconflow.cn/account/ak" },
+    { "key": "ollama", "name": "Ollama (local)", "baseUrl": "http://localhost:11434/v1", "keyEnv": [], "noKey": true },
+    { "key": "lmstudio", "name": "LM Studio (local)", "baseUrl": "http://localhost:1234/v1", "keyEnv": [], "noKey": true },
+    { "key": "custom", "name": "Custom endpoint", "baseUrl": "", "keyEnv": [] }
+  ]
+}

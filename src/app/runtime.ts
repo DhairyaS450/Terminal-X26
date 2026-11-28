@@ -1,7 +1,7 @@
 // The long-lived objects of the page: one kernel worker, one Session, one
 // viewport. Everything else reaches them through this module.
 
-import type { SessionApi } from "../core/protocol";
+import type { PointerSummary, SessionApi } from "../core/protocol";
 import { Session } from "../core/session";
 import { KITS } from "../core/standards";
 import { createWorkerKernel } from "../kernel/client";
@@ -23,6 +23,20 @@ export function getViewport(): ViewportApi | null {
 /** The latest hover, kept outside React because it changes every frame. */
 export function getHover(): HoverInfo | null {
   return lastHover;
+}
+
+/** What the mouse is on right now, in words, for the hub and the AI. */
+export function pointerSummary(): PointerSummary | null {
+  const hover = lastHover;
+  if (!hover?.pick || !viewport) return null;
+  const sel = viewport.getSelection();
+  return {
+    kind: hover.pick.kind,
+    desc: hover.label || hover.pick.kind,
+    point: hover.pick.point,
+    selectedFaces: sel.faces.length,
+    selectedEdges: sel.edges.length,
+  };
 }
 
 export function snapValue(prefs: Prefs, kit: string): number {

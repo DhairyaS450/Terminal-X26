@@ -80,6 +80,109 @@ VoiceOS. `node voiceos/verify.mjs --mock-hub` fails when the MCP server is
 older than its sources, and the hub log shows its build in the `mcp ready:`
 line.
 
+### Linking VoiceOS
+
+VoiceOS 0.1.43 has no "Install from folder" button. Its docs describe one,
+and the text is in the app, but nothing on screen opens it. VoiceOS also never
+looks into its app folder by itself: it starts only what its own list of
+installed apps names. So the install is one script that copies the manifest
+(`voiceos/integration`: tools, fast commands, hooks, speech hints, and the
+`/mcp` URL as its runtime) into VoiceOS's app folder and adds it to that list,
+the same entry VoiceOS writes when it installs a local folder.
+
+### First time on a computer
+
+You need VoiceOS installed, opened once and signed in.
+
+1. Build:
+
+   ```
+   npm install
+   npm run build
+   ```
+
+2. Quit VoiceOS completely: tray icon (Windows) or menu bar icon (Mac), Quit.
+   Closing its window is not enough. VoiceOS rewrites its settings while it
+   runs, so the script refuses to go on until it is closed.
+
+3. Install:
+
+   ```
+   node voiceos/register.mjs
+   ```
+
+   It copies the build to `custom-mcps/Spoken-Parts` in the VoiceOS data
+   folder (`%APPDATA%\VoiceOS` on Windows,
+   `~/Library/Application Support/VoiceOS` on a Mac), adds Spoken Parts to the
+   installed list in `config.json` there, and keeps a backup of that file as
+   `config.json.before-spoken-parts` the first time.
+
+4. Start VoiceOS. Spoken Parts is under **Apps -> Custom -> My Apps**, switched
+   on.
+
+5. Start the app: the hub serves the MCP server at `/mcp`, so VoiceOS has
+   something to talk to:
+
+   ```
+   npm start
+   ```
+
+6. Try it in Agent Mode with the Spoken Parts tab in front: "Start a plate, 96
+   by 64, 3 thick." Then point at the plate and say "Hole here, M4."
+
+### After every rebuild
+
+```
+npm run build
+node voiceos/register.mjs
+```
+
+VoiceOS can stay open for this: the script only refreshes the copied manifest.
+Then run `npm start` again (it replaces the older hub, which serves the older
+MCP server) and press **Reload** on Spoken Parts in VoiceOS.
+
+### Check that it is running
+
+- In VoiceOS, the app's page shows its tools and a Logs section.
+- In the VoiceOS log (`%APPDATA%\VoiceOS\logs\main.log`) look for
+  `Connection settled { serverId: 'int_...', state: 'connected' }` and, after a
+  command, `Executing custom MCP tool: int_.../run_cad_command`.
+- `node voiceos/verify.mjs` runs every tool and hook against the running app
+  (it replaces the part on screen).
+
+### Remove it
+
+Quit VoiceOS, then:
+
+```
+node voiceos/register.mjs --remove
+```
+
+Or copy `config.json.before-spoken-parts` back over `config.json`.
+
+### What to know before you run it
+
+- The script edits a VoiceOS settings file that also holds your VoiceOS
+  sign-in. It reads and writes the file whole and prints nothing from it.
+- It skips the screen where VoiceOS says nobody checked this app and asks you
+  to trust it. Read `voiceos/src/mcp.ts` if you want to see what you are
+  trusting: it runs inside the Spoken Parts hub on this computer
+  (`127.0.0.1:4517/mcp`) and talks only to the browser tab.
+- This is not an official install route. It was worked out from the VoiceOS
+  0.1.43 app code and checked on Windows with the earlier stdio server: the
+  app appeared, its server connected, and Agent Mode called its tools. The
+  manifest now declares `remote-mcp` at the hub's `/mcp` instead, and that
+  has not been tried in VoiceOS yet. A later VoiceOS version may change the
+  list format; if the app does not appear, remove it as above.
+- If VoiceOS gets a real "Install from folder" button, use that with
+  `voiceos/integration` and forget this script.
+
+**Another way, not tried:** let VoiceOS's App Studio build and save any small
+app (Apps -> Custom -> Create), then run `node voiceos/adopt.mjs`. It puts
+Spoken Parts into that app's folder under the id VoiceOS already knows; press
+Reload on it afterwards. This goes through VoiceOS's own install, with no
+settings edit.
+
 ## Three ways to talk to it
 
 1. **Dictation into the command bar.** Click the command bar (or press `/`),
@@ -191,6 +294,30 @@ sentences:
 - **`look`**: a JPEG of the view (or a standard view), returned as an MCP
   image, so the agent can check what it built.
 
+## AI for free wording (optional)
+
+The parser runs first and stays instant. A sentence typed or dictated into the
+command bar that it cannot read ("round off the sharp bits a little", "在中间打一个M4的孔")
+goes to a language model, which answers by calling the same tools the VoiceOS
+agent uses (`src/core/tools.ts`). Those calls become ordinary commands, shown
+with an **AI** chip. The VoiceOS hook never uses it, so sentences meant for
+other apps are still left alone.
+
+Any OpenAI-compatible endpoint works, through one client (`server/ai.mjs`).
+Open **Settings -> AI for free wording -> Set up** and pick a provider:
+OpenAI, Google Gemini, Anthropic Claude, OpenRouter, Groq, DeepSeek, Mistral,
+xAI, Together, Qwen, Moonshot, Zhipu, SiliconFlow, Ollama and LM Studio are
+filled in (`src/core/ai-presets.json`), or choose **Custom endpoint** for your
+own server. Paste a key, press **Load models**, pick one and press **Test**.
+For a model that cannot call tools, set **Tool calling** to **JSON prompt**.
+
+The hub keeps the settings and the key in `~/.spoken-parts/ai.json`; the page
+never sees the key. A preset also reads its provider's usual variable
+(`OPENAI_API_KEY`, `GEMINI_API_KEY`, ...). Environment variables override the
+file: `SPOKEN_PARTS_AI_PRESET`, `SPOKEN_PARTS_AI_BASE_URL`,
+`SPOKEN_PARTS_AI_MODEL`, `SPOKEN_PARTS_AI_KEY`, and `SPOKEN_PARTS_AI=off`
+turns it off. With nothing set up, the app behaves exactly as before.
+
 ## Tests
 
 Only the two ends of the chain are tested: what goes in (a sentence, the
@@ -263,8 +390,10 @@ app's files, with VoiceOS's own bun, and end to end in a VoiceOS simulator
 HookBus (payloads, budgets, app filters, fail-open) from the app's code; what
 it cannot copy is stood in for, and those stand-ins are the open questions:
 
-- The integration has not been installed and reloaded in the real app this
-  round; hook payloads come from reading the app's code and log.
+- Installed in real VoiceOS 0.1.43 on Windows with `voiceos/register.mjs`: the
+  server connects and Agent Mode calls its tools. The hook, the fast commands
+  and the cards have not been watched there yet; hook payloads come from
+  reading the app's code and log.
 - How Windows dictation types into the field. The simulator tried a Ctrl+V
   paste, one injected text event and per-character typing at 8 and 25 ms a
   character: all four run by themselves, once. A slower typist pace than
