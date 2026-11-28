@@ -631,7 +631,7 @@ const SCRIPT_BLOCKED = [
   "Function", "setTimeout", "setInterval", "queueMicrotask", "Request", "Response",
 ];
 /** The names a script gets besides replicad's: everything else replicad exports is in scope by its own name. */
-const SCRIPT_GIVEN = ["replicad", "base", "params", "at"];
+const SCRIPT_GIVEN = ["replicad", "base", "params", "at", "fuseAll", "cutAll"];
 const SCRIPT_NAMES = Object.keys(r).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && !SCRIPT_GIVEN.includes(k) && !SCRIPT_BLOCKED.includes(k));
 const compiled = new Map<string, (...args: unknown[]) => unknown>();
 
@@ -639,6 +639,43 @@ const compiled = new Map<string, (...args: unknown[]) => unknown>();
 function isSolid(v: unknown): v is Solid {
   const s = v as { fuse?: unknown; cut?: unknown; fillet?: unknown } | null;
   return !!s && typeof s.fuse === "function" && typeof s.cut === "function" && typeof s.fillet === "function";
+}
+
+/** The solids in what a script passed: an array, several arguments, or arrays of them. */
+function solidsIn(args: unknown[], what: string): Solid[] {
+  const list = (args as unknown[]).flat(Infinity);
+  for (const s of list) if (!isSolid(s)) throw new StepError(`${what} takes solids, or arrays of solids; got ${s === null ? "null" : typeof s}.`);
+  return list as Solid[];
+}
+
+/**
+ * fuseAll(pieces) for scripts: every piece fused in one pass of the boolean.
+ * Fusing one piece at a time in a loop redoes the growing part on every step
+ * (a roller coaster's 100 rods took 31 s that way, 9 s like this). Frees the
+ * pieces, as replicad's own fuse frees the shape it is called on.
+ */
+function fuseAll(...args: unknown[]): Solid {
+  const pieces = solidsIn(args, "fuseAll");
+  if (!pieces.length) throw new StepError("fuseAll was given nothing to fuse.");
+  if (pieces.length === 1) return pieces[0];
+  try {
+    return boolean("fuse", pieces[0], pieces.slice(1), true);
+  } finally {
+    for (const p of pieces) p.delete();
+  }
+}
+
+/** cutAll(body, cutters) for scripts: every cutter taken away in one pass. Frees the body and the cutters. */
+function cutAll(body: unknown, ...args: unknown[]): Solid {
+  if (!isSolid(body)) throw new StepError("cutAll takes the solid to cut first, then the cutters.");
+  const cutters = solidsIn(args, "cutAll");
+  if (!cutters.length) return body;
+  try {
+    return boolean("cut", body, cutters, cutters.length <= 8);
+  } finally {
+    body.delete();
+    for (const c of cutters) c.delete();
+  }
 }
 
 function runScript(shape: Solid | null, f: ScriptFeature): Solid {
@@ -655,7 +692,7 @@ function runScript(shape: Solid | null, f: ScriptFeature): Solid {
   // The step before is cached and shared: the script gets a copy it may change or delete.
   const base = shape ? (shape.clone() as Solid) : null;
   const at = f.at ? { point: [...f.at.p], normal: [...f.at.n] } : null;
-  const out = fn(r, base, { ...f.params }, at, ...SCRIPT_BLOCKED.map(() => undefined));
+  const out = fn(r, base, { ...f.params }, at, fuseAll, cutAll, ...SCRIPT_BLOCKED.map(() => undefined));
   if (out && typeof (out as { then?: unknown }).then === "function") throw new StepError("The script returned a promise. Return the shape itself: no async, no await.");
   if (!isSolid(out)) throw new StepError(out === undefined ? "The script returned nothing. End it with return and the solid, for example return base.fuse(rib)." : "The script did not return a solid. Return a 3D shape, for example the result of extrude, fuse or cut.");
   return out;

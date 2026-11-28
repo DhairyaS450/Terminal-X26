@@ -994,6 +994,16 @@ async function agentTools(agent) {
   check("pattern_feature mirrors an object to the other side", !r.isError && p.ok && p.counts[3] === 4 && near(o.min[0], -15 - 5 * Math.SQRT2, 0.05), short(r.text), short(o));
   await shot("T-objects.png");
 
+  // Many pieces in one pass, and a script that runs past the limit is told how to be faster.
+  let prior = await part();
+  r = await tool(agent, "run_script", { name: "posts", code: "const ps = []; for (const x of [-30, -20, -10]) ps.push(makeCylinder(2, 6, [x, -18, 4])); return fuseAll(ps);" });
+  p = await steps(prior.n + 1);
+  check("run_script fuses many pieces at once with fuseAll", !r.isError && p.ok && p.volume > prior.volume + 200, short(r.text), `volume ${prior.volume.toFixed(0)} -> ${p.volume.toFixed(0)}`);
+  prior = p;
+  r = await tool(agent, "run_script", { name: "forever", code: "while (true) {} return base;" });
+  p = await part();
+  check("a script past the time limit is stopped and told to use fuseAll", r.isError && /fuseAll/.test(r.text ?? "") && p.n === prior.n, short(r.text), `${(r.ms / 1000).toFixed(1)} s`);
+
 }
 
 function grid() {

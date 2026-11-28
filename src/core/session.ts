@@ -7,6 +7,7 @@ import { cap, describeFeature, holeLabel, massText, materialName, mm, partName }
 import { add, cross, dist, dot, edgeInClass, faceAxes, mul, relOf, sub } from "./geom";
 import { num } from "./numbers";
 import type { SavedState, SessionApi } from "./protocol";
+import { BUILD_LIMIT_S, KERNEL_TIMEOUT } from "./protocol";
 import { counterbore, countersink, findKit, findMaterial, holeDiameter, KITS, MATERIALS, metricSpec, MOTOR_MOUNTS } from "./standards";
 import type {
   Anchor, BaseDim, Command, EdgeClass, EdgeSel, EdgeTarget, ExecResult, ExportedFile, FaceMeta, FaceRef, FaceTarget, Feature,
@@ -113,9 +114,18 @@ export class Session implements SessionApi {
       const aim = "aim" in cmd ? cmd.aim : undefined;
       return await this.dispatch(cmd, aim ? this.aimed(aim) : (ptr ?? NO_POINTER));
     } catch (e) {
-      // Anything that is not one of our own sentences is kernel or program text: never read that to a person.
-      const say = e instanceof Oops ? e.message : "That did not work, and nothing changed. Try a smaller size or say it another way.";
-      return { ok: false, type: cmd.type, say, changed: false };
+      if (e instanceof Oops) return { ok: false, type: cmd.type, say: e.message, changed: false };
+      const message = e instanceof Error ? e.message : String(e);
+      if (message === KERNEL_TIMEOUT) {
+        // A script is the usual way to run past the limit, and the agent that wrote it can make it faster.
+        const say =
+          cmd.type === "script"
+            ? `The script took more than ${BUILD_LIMIT_S} seconds, so it was stopped and nothing changed. Do not fuse one piece at a time in a loop: push the pieces into an array and return fuseAll(pieces) (cutAll(body, cutters) to cut), or make one piece as an object and repeat it with pattern_feature. Fewer, simpler pieces help too.`
+            : KERNEL_TIMEOUT;
+        return { ok: false, type: cmd.type, say, changed: false };
+      }
+      // Program or kernel text is never read to a person, but the agent gets it, to work out what to do.
+      return { ok: false, type: cmd.type, say: "That did not work, and nothing changed. Try a smaller size or say it another way.", changed: false, data: { error: message.slice(0, 300) } };
     }
   }
 

@@ -1,5 +1,5 @@
 // GENERATED FILE: do not edit.
-// source-hash: 54788cf87253
+// source-hash: 6213024b7fd8
 // source-files: src/core/describe.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts;voiceos/src/turnlog.ts
 // Built by voiceos/build.mjs from voiceos/src/server.ts. Change the source, then run "node voiceos/build.mjs".
 // Plain JavaScript with every dependency inlined, in a .ts file because that is what VoiceOS runs: bun server.ts
@@ -38011,6 +38011,7 @@ function materialName(key) {
 
 // src/core/protocol.ts
 var DEFAULT_PORT = 4517;
+var BUILD_LIMIT_S = 20;
 var PROTOCOL = 3;
 var HUB_HEADER = "x-spoken-parts";
 
@@ -38348,7 +38349,7 @@ var TOOLS = [
       "",
       "Iterate. To change an object's shape, call run_script again with step set to its step number and the new code: it is rebuilt in place and keeps its moves, turns, copies and later steps. Do not add a second object on top of a wrong one. Call look after every change and fix what is off.",
       "",
-      "The code is the body of a synchronous function (no async, no imports, no network) ending in return. In scope: every replicad export by its own name, base (the part so far, to measure; null when there is none), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size, so read it first to know where the top is.",
+      "The code is the body of a synchronous function (no async, no imports, no network) ending in return. In scope: every replicad export by its own name, base (the part so far, to measure; null when there is none), params (the numbers given below, by name), at (null, or { point, normal } of the spot given by where), and fuseAll and cutAll (below). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size, so read it first to know where the top is.",
       "",
       "Replicad, as it works here:",
       '- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText("V2", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).',
@@ -38357,6 +38358,7 @@ var TOOLS = [
       '- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror("YZ"), .fillet(r, (e) => e.inDirection("Z")), .chamfer(d, (e) => e.inDirection("Z")), .shell(t, (f) => f.inPlane("XY", z)) (hollow, with that face open).',
       '- Examples (mode add unless said): a boss, return drawCircle(params.r).sketchOnPlane("XY", top).extrude(params.h); a rib standing on the top along X, return drawRectangle(params.len, params.h).translate(0, top + params.h / 2).sketchOnPlane("XZ").extrude(params.t).translate(0, params.t / 2, 0); embossed text, return drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(0.8); engraved text (mode cut), return drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(-1).',
       '- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice ("This object has been deleted" means this).',
+      "- Speed: a rebuild that runs past 20 seconds is stopped and nothing changes. Never fuse one piece at a time in a loop (s = s.fuse(piece)): each fuse redoes the whole growing shape. Push the pieces into an array and return fuseAll(pieces) (one pass, several times faster); cutAll(body, cutters) cuts many at once. Both free what they are given. For many identical things (posts, rods, ribs), make one as an object and repeat it with pattern_feature. Keep piece counts in the tens, not hundreds.",
       "",
       "Put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again."
     ].join("\n"),
@@ -40073,7 +40075,7 @@ function rawToolCall(message) {
 
 // voiceos/src/server.ts
 var VERSION = true ? "0.1.0" : "0.0.0";
-var BUILD = true ? "54788cf87253" : "unbundled";
+var BUILD = true ? "6213024b7fd8" : "unbundled";
 function log(line) {
   console.error(`[spoken-parts] ${line}`);
 }
@@ -40180,7 +40182,7 @@ async function runTool(tool, args) {
       return failure2("The Spoken Parts tab is hidden. Bring it to the front, then say that again.");
     }
     const request = plan.kind === "commands" ? { commands: plan.commands } : { text: plan.text };
-    const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: 2e4 }, 24e3);
+    const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: (BUILD_LIMIT_S + 6) * 1e3 }, (BUILD_LIMIT_S + 10) * 1e3);
     if (!res.ok) {
       log(`${tool.name} ${ms(t0)}ms transport ${res.error ?? "error"}`);
       return failure2(transportMessage(res, status.url || hubUrl()));

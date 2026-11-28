@@ -10,6 +10,11 @@ import { describeFeature, partName } from "./describe";
 import type { Command, ExecResult, ExportFormat, Feature, GlanceBlock, PartGeometry, PointerContext, StepStatus, UiEffect, Vec3 } from "./types";
 
 export const DEFAULT_PORT = 4517;
+
+/** What a kernel call that ran past its time limit fails with (src/kernel/client.ts). */
+export const KERNEL_TIMEOUT = "That took too long, so I stopped it. The part is as it was. Try a smaller change.";
+/** The kernel's time limit for one rebuild, in seconds, as it is told to people and agents. */
+export const BUILD_LIMIT_S = 20;
 /**
  * Bumped whenever the hub's HTTP or WebSocket contract changes. server/hub.mjs
  * carries the same number (it has no build step); the VoiceOS server compares

@@ -10,11 +10,13 @@ import type { BuildResult, ExportFormat, Feature, Kernel, WallReport } from "../
 import type { KernelMethod, KernelRequest, KernelResponse } from "./worker";
 
 /** Said when a kernel call trips its time limit. */
-export const KERNEL_TIMEOUT = "That took too long, so I stopped it. The part is as it was. Try a smaller change.";
+import { BUILD_LIMIT_S, KERNEL_TIMEOUT } from "../core/protocol";
+
+export { KERNEL_TIMEOUT };
 export const START_FAILED = "The geometry kernel could not start.";
 
 /** Time limits per call, in ms. Loading the WASM on a cold machine is the slowest thing it does. */
-export const KERNEL_LIMITS: Record<KernelMethod, number> = { init: 90000, build: 20000, wall: 25000, exportFile: 30000 };
+export const KERNEL_LIMITS: Record<KernelMethod, number> = { init: 90000, build: BUILD_LIMIT_S * 1000, wall: 25000, exportFile: 30000 };
 
 interface Waiting {
   resolve: (value: unknown) => void;
