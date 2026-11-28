@@ -237,11 +237,11 @@ function showStepFaces(index: number): void {
   }
 }
 
-function StepRow({ step, isNew, isBase }: { step: StepView; isNew: boolean; isBase: boolean }) {
+function StepRow({ step, isNew, isBase, queued }: { step: StepView; isNew: boolean; isBase: boolean; queued: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (isNew) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [isNew]);
+    if (isNew || queued) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [isNew, queued]);
   const icon: IconName = isIconName(step.icon) ? step.icon : "plate";
   return (
     <li
@@ -278,21 +278,62 @@ function StepRow({ step, isNew, isBase }: { step: StepView; isNew: boolean; isBa
   );
 }
 
+/** Gap between steps that land together, so each one gets its own moment. */
+const REVEAL_GAP_MS = 500;
+
+/**
+ * When each step shows in the list. The part itself is always live; only the
+ * list paces itself. A step that lands with nothing queued shows at once; one
+ * that lands while others are still waiting shows REVEAL_GAP_MS after the last.
+ */
+function useStaggeredReveal(steps: StepView[], restoring: boolean): { shown: (id: string) => boolean; queued: (id: string) => boolean } {
+  const revealAt = useRef<Map<string, number> | null>(null);
+  const lastSlot = useRef(0);
+  const [, tick] = useState(0);
+  const now = Date.now();
+
+  if (!revealAt.current) {
+    // What is already there when the panel first draws is not news.
+    revealAt.current = new Map(steps.map((s) => [s.id, 0]));
+  }
+  const map = revealAt.current;
+  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const s of steps) {
+    if (map.has(s.id)) continue;
+    const at = restoring || reduced ? 0 : Math.max(now, lastSlot.current + REVEAL_GAP_MS);
+    if (at) lastSlot.current = at;
+    map.set(s.id, at);
+  }
+  const live = new Set(steps.map((s) => s.id));
+  for (const id of map.keys()) if (!live.has(id)) map.delete(id);
+
+  const next = Math.min(...[...map.values()].filter((at) => at > now));
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const t = window.setTimeout(() => tick((n) => n + 1), next - Date.now());
+    return () => window.clearTimeout(t);
+  }, [next]);
+
+  return { shown: (id) => (map.get(id) ?? 0) <= now, queued: (id) => (map.get(id) ?? 0) > 0 };
+}
+
 export function StepsPanel() {
   const steps = useApp((s) => s.part.steps);
   const newest = useApp((s) => s.newestStep);
   const restoring = useApp((s) => s.restoring);
+  const { shown, queued } = useStaggeredReveal(steps, restoring);
+  const visible = steps.filter((s) => shown(s.id));
 
   return (
     <aside className="steps" aria-label="Steps">
       <header className="steps-head">
         <h2>Steps</h2>
-        {steps.length > 0 && <span className="count">{steps.length}</span>}
+        {visible.length > 0 && <span className="count">{visible.length}</span>}
       </header>
       {steps.length ? (
         <ol className="steps-list">
-          {steps.map((step, i) => (
-            <StepRow key={step.id} step={step} isNew={step.id === newest} isBase={i === 0} />
+          {visible.map((step) => (
+            <StepRow key={step.id} step={step} isNew={step.id === newest} isBase={step.n === 1} queued={queued(step.id)} />
           ))}
         </ol>
       ) : (
