@@ -20,7 +20,7 @@ import { PartView } from "./part";
 import { EdgePicker, HIT_FACE, HIT_NONE, SolidPicker } from "./pick";
 import type { RayResult } from "./pick";
 import { createBackdrop, Ground, Triad } from "./stage";
-import { SIZES } from "./theme";
+import { HEX, SIZES } from "./theme";
 
 interface Hover {
   pick: Pick;
@@ -122,7 +122,7 @@ export const createViewport: CreateViewport = (container, initial) => {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
   renderer.localClippingEnabled = true;
-  renderer.setClearColor(0x0b0d10, 1);
+  renderer.setClearColor(HEX.bgBottom, 1);
   const canvas = renderer.domElement;
   canvas.className = "spv-canvas";
   canvas.tabIndex = -1;
@@ -141,7 +141,8 @@ export const createViewport: CreateViewport = (container, initial) => {
   // A key light gives flat faces at different angles clearly different tones.
   const key = new DirectionalLight(0xffffff, 1.0);
   key.position.set(-0.45, -0.55, 1.3);
-  const fill = new HemisphereLight(0xdfe7f5, 0x2a303a, 0.5);
+  // Warm sky, warm ground: the bounce matches the bone stage the part stands on.
+  const fill = new HemisphereLight(0xf4efe4, 0x7d7566, 0.5);
   fill.position.set(0, 0, 1);
   scene.add(key, fill);
 
@@ -892,6 +893,14 @@ export const createViewport: CreateViewport = (container, initial) => {
     highlightFaces: (faces) => {
       const g = geometry;
       part.setStepFaces(g ? faces.filter((f) => Number.isInteger(f) && f >= 0 && f < g.faces.length) : []);
+      dirty = true;
+    },
+    setLint: (faces, edges, focus) => {
+      part.setLint(faces ?? [], edges ?? [], focus ?? []);
+      dirty = true;
+    },
+    passPulse: () => {
+      part.passPulse(performance.now());
       dirty = true;
     },
     snapshot,

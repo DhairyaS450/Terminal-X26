@@ -7,6 +7,45 @@ and say "extrude this 20". Click a few edges and say "fillet these, 2 mil".
 Point and say "hole here, M4". Every step stays a parameter you can change
 later ("make that hole M5", "make it 10 longer"), and one word undoes it.
 
+## The hardware linter: ESLint and `--fix` for physical parts
+
+Pick how the part will be made in the top bar (**3D Print | Laser Cut | CNC**)
+and the linter checks the live solid, after every change, against that
+process. Failing faces glow red on the part, the pill says how many issues,
+and VoiceOS says the worst one in 15 words or fewer. Say "fix it for laser
+cutting" (or press **Auto-Fix**) and the part morphs from red to green. One
+undo brings the flawed part back.
+
+| Process | Rule | Fails when | Auto-Fix |
+| --- | --- | --- | --- |
+| 3D Print | `MIN_WALL_THICKNESS` | wall < 2.4 mm | thicken to 3.0 |
+| 3D Print | `HOLE_EDGE_MARGIN` | centre < 1.5 x dia from the edge, or < 2.0 mm of web | move the hole in |
+| 3D Print | `BOLT_CLEARANCE` | a hole within 0.25 mm of a metric size (M3 at 3.0) | open to nominal + 0.3 (3.3) |
+| Laser Cut | `MIN_WEB_THICKNESS` | sheet or web < 2.5 mm | 3.0 |
+| Laser Cut | `KERF_CLEARANCE` | a bolt hole or tab slot with < 0.2 mm allowance | + 0.2 mm |
+| Laser Cut | `HOLE_EDGE_MARGIN` | < 2.5 mm of web to the edge | move the hole in |
+| CNC | `INTERNAL_CORNER_RADIUS` | sharp vertical inside corners, or R < 1.6 (3.175 mm endmill) | R2.0 corners |
+| CNC | `MIN_WALL_THICKNESS` | wall < 2.0 mm | 3.0 |
+| CNC | `HOLE_EDGE_MARGIN` | < 2.5 mm of web to the edge | move the hole in |
+
+Everything is measured off the solid and the steps (`src/core/linter.ts`), never
+guessed: bores are read from the cylinder faces, sharp corners from concave
+vertical edges. Each finding carries a deterministic patch made of ordinary
+commands, so Auto-Fix runs through the same path as speech. Overhangs, bed
+size, tiny holes and narrow slots from the older checks (`src/core/dfm.ts`) are
+in the same report.
+
+- **Demo part:** **Load demo part** (or Alt+0) builds a 60 x 40 bracket, 1.5 mm
+  thick, with two 3.0 mm M3 holes 3 mm from the ends and a sharp-cornered
+  cutout. It fails all three processes for real.
+- **Say:** "check this for 3D printing", "lint it for CNC", "switch to laser
+  cutting", "fix it for CNC", "auto-fix", "make it printable", "undo".
+- **Keys, if the microphone fails on stage:** Alt+1 / Alt+2 / Alt+3 pick the
+  process, Alt+F runs Auto-Fix, Alt+0 loads the demo part.
+- **VoiceOS tools:** `lint_for_process({ process })` and
+  `auto_fix_for_process({ process? })`. They plan to the same `process` and
+  `fix` commands the buttons and sentences use.
+
 ## How it fits together
 
 ```
@@ -163,7 +202,7 @@ settings edit.
    Mode. The transcript hook parses it with no model, runs it in the open tab
    and answers in the notch before the agent starts. It takes a sentence only
    when the Spoken Parts tab has focus, or is on screen with a browser in
-   front. Bare generic words ("undo", "top", "never mind", "how big is it")
+   front. Bare generic words ("undo", "top", "never mind", "how big is it", "one more", "next part")
    need the tab focused, because they could be meant for something else.
 3. **Agent Mode through tools and fast intents.** Anything the hook leaves
    (a vague request, an export with a destination such as "send it to the build
@@ -220,14 +259,18 @@ and Gmail through VoiceOS, which a web page never could.
 
 ## What you can say
 
-- **Make:** "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick"
+- **Make:** "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick", "a small plate", "a big disc"
+- **Parts shelf:** a new part never throws the old one away; it goes on the shelf. "list the parts", "open part 1", "next part", "previous part", "delete part 2"
+- **Again:** "another one here", "one more", "same again" (the last hole, slot, pocket or kit step, where you point)
 - **Push and pull:** "extrude this 20", "pull this up 5", "cut this 2 deep"
 - **Holes:** "hole here, M4", "put a 5 mil hole here", "M3 holes in the corners", "tapped M3 hole in the centre", "counterbored M5 hole here"
 - **Slots and pockets:** "slot here 20 by 5", "slot in the centre, 20 by 6", "cut a window 40 by 20 here"
 - **Patterns:** "pattern that 4 by 3 at 8", "pattern it 2 by 2, 48 by 32", "pattern that hole 6 times around the centre"
 - **Edges:** "fillet these, 2 mil", "fillet the corners 4", "chamfer the top edges, half a mil", "chamfer all the edges 1"
 - **Kits and motors:** "add the kit hole pattern to this face", "use the goBILDA kit", "NEMA 17 mount in the centre"
-- **Change:** "make it 10 longer", "change the thickness to 5", "make that hole M5", "make this hole M5", "move this hole 5 left", "delete this"
+- **Change:** "make it 10 longer", "change the thickness to 5", "make that hole M5", "make this hole M5", "move this hole 5 left", "delete this", "get rid of that"
+- **Change, no number:** "make it thicker", "make it a bit longer", "make that hole bigger"; the app picks a sensible step and says the new size
+- **Where:** "hole on the top", "slot in the centre", "M3 holes in the corners"
 - **History:** "undo", "undo that twice", "redo", "go back to before the fillet", "start over"
 - **View:** "top view", "iso view", "flip it over", "zoom to fit", "x-ray", "wireframe", "section through the middle", "spin it"
 - **Ask:** "how much does it weigh in aluminium", "how big is it", "will it fit on a 220 by 220 bed", "what is the smallest wall"
@@ -292,13 +335,32 @@ file: `SPOKEN_PARTS_AI_PRESET`, `SPOKEN_PARTS_AI_BASE_URL`,
 `SPOKEN_PARTS_AI_MODEL`, `SPOKEN_PARTS_AI_KEY`, and `SPOKEN_PARTS_AI=off`
 turns it off. With nothing set up, the app behaves exactly as before.
 
+## If it mishears you
+
+Speech-to-text gets words wrong: "start a plate" comes out as "startup plate",
+"hole" as "whole", "M4" as "and four", "chamfer" as "chamber". When you are
+clearly talking to the app, it forgives that: typing or dictating into its
+command bar, or speaking in Agent Mode while the Spoken Parts tab has focus.
+Then a misheard, dropped, merged or extra word does not break the sentence,
+and the answer starts with what it understood (I heard "start a plate, 96
+by 64, 3 thick"), so you can see what ran. If that is not what you meant,
+say "undo".
+
+While the tab is only on screen and something else has focus, it stays
+strict, because the words may be meant for that other app. Click the tab
+first. VoiceOS is also given the words that get misheard most (fillet,
+chamfer, M4, start a plate, extrude, counterbore, goBILDA, L-bracket, NEMA 17,
+Spoken Parts) as recognition hints.
+
 ## Tests
 
-Only the two ends of the chain are tested: what goes in (a sentence, the
-mouse) and what comes out (the part, the reply, the exported files).
+The two ends of the chain are tested end to end: what goes in (a sentence, the
+mouse) and what comes out (the part, the reply, the exported files). The
+hardware linter also has unit tests against the real kernel in Node.
 
 ```
 npm run build                        # first: the e2e runs the built dist/ and voiceos/integration
+npm run test:unit                    # vitest: the linter (tests/linter.test.ts) and the design checks, real OpenCascade
 npm run e2e                          # the whole product on port 4631, both demo routes, nothing mocked
 node voiceos/verify.mjs --mock-hub   # real MCP to the built server with a stand-in hub (port 4598)
 node voiceos/verify.mjs              # the same against the running app (replaces the part)

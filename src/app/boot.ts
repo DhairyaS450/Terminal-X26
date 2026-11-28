@@ -32,6 +32,57 @@ function persist(): void {
   }
 }
 
+/** The last verdict shown, so red turning green can pulse once. */
+let lastVerdict: { passed: boolean; part: boolean; process: string } | null = null;
+
+/**
+ * Show the hardware linter's findings on the solid: failing faces red, sharp corners and tight
+ * holes outlined, the finding picked in the HUD stronger. When the part turns from red to green
+ * on the same process, the whole part pulses emerald.
+ */
+export function applyLint(vp: ViewportApi | null = getViewport()): void {
+  if (!vp) return;
+  const lint = session.lint;
+  const g = session.geometry;
+  const focus = useApp.getState().lintFocus;
+  const faces = new Set<number>();
+  const edges = new Set<number>();
+  const focused: number[] = [];
+  const part = session.features.length > 0 && !!g;
+  if (part) {
+    for (const i of lint.issues) {
+      for (const f of i.faces) faces.add(f);
+      for (const e of i.edges) edges.add(e);
+      // A hole or a cutout is outlined too; a whole thin part is only tinted, not drawn round.
+      if (i.faces.length <= 8) for (const f of i.faces) for (const e of g.faces[f]?.edges ?? []) edges.add(e);
+      if (i.id === focus) focused.push(...i.faces);
+    }
+  }
+  try {
+    vp.setLint([...faces], [...edges], focused);
+    const was = lastVerdict;
+    if (part && was?.part && !was.passed && lint.passed && was.process === lint.process) vp.passPulse();
+  } catch (e) {
+    console.error("viewport:", e);
+  }
+  lastVerdict = { passed: lint.passed, part, process: lint.process };
+}
+
+/** Point at one linter finding: it glows stronger and gets a labelled mark. Null clears the focus. */
+export function focusLint(id: string | null): void {
+  useApp.setState({ lintFocus: id });
+  const vp = getViewport();
+  applyLint(vp);
+  const issue = id ? session.lint.issues.find((i) => i.id === id) : undefined;
+  if (vp && issue?.at) {
+    try {
+      vp.applyEffect({ ui: "mark", at: issue.at, from: issue.from, to: issue.to, label: issue.message.replace(/\.$/, "") });
+    } catch (e) {
+      console.error("viewport:", e);
+    }
+  }
+}
+
 function onSessionChange(): void {
   const vp = getViewport();
   // Material and kit changes fire this too; only a new solid goes to the viewport.
@@ -47,6 +98,10 @@ function onSessionChange(): void {
       }
     }
   }
+  // A focus names a finding of the part as it was; one that is gone is dropped.
+  const focus = useApp.getState().lintFocus;
+  if (focus && !session.lint.issues.some((i) => i.id === focus)) useApp.setState({ lintFocus: null });
+  applyLint(vp);
   // Whatever goes wrong in the panels, the part is still saved and the hub still hears about it.
   try {
     syncPart(session);
@@ -157,6 +212,7 @@ async function restore(): Promise<void> {
 export function attachViewport(host: HTMLElement): ViewportApi {
   return mountViewport(host, useApp.getState().prefs, (vp) => {
     shownGeometry = session.geometry;
+    applyLint(vp);
     const o = vp.getOptions();
     useApp.setState({ view: { ...useApp.getState().view, display: o.display, dimensions: o.dimensions, grid: o.grid } });
     vp.onHover((h) => {

@@ -11,7 +11,7 @@ It is generated. Do not edit these files; change `voiceos/src` or
 
 1. In the Spoken Parts project run `npm install`, then `npm run build`.
 2. In VoiceOS open Settings, Agent Mode, Integrations, and choose **Install from folder**.
-3. Pick this folder: `C:\Users\GRAPE\coding\Terminal-X26\.claude\worktrees\ai-natural-language-commands-14c3e5\voiceos\integration`
+3. Pick this folder: `C:\Coding\spoken-parts\voiceos\integration`
 
 VoiceOS runs `bun server.ts` here. The server talks to the Spoken Parts hub on
 this computer (port 4517, or the SPOKEN_PARTS_PORT environment variable). Only
@@ -81,7 +81,7 @@ From the Spoken Parts project:
 
 | File | What it is |
 | --- | --- |
-| `voiceos.integration.json` | The manifest: 18 tools, 30 fast intents, hooks, speech vocabulary. |
+| `voiceos.integration.json` | The manifest: 25 tools, 30 fast intents, hooks, speech vocabulary. |
 | `server.ts` | The MCP server, one bundled file. |
 | `voiceos.integration.preview.json` | Safe sample arguments for every tool. |
 | `icon.png` | The app icon. |

@@ -5,7 +5,9 @@ import { create } from "zustand";
 import { describeFeature } from "../core/describe";
 import type { PartSummary, Source } from "../core/protocol";
 import { summarize } from "../core/protocol";
-import type { Feature, GlanceBlock, StepStatus } from "../core/types";
+import type { ParamView } from "../core/params";
+import type { LintReport } from "../core/linter";
+import type { DesignIssue, Feature, GlanceBlock, Process, StepStatus } from "../core/types";
 import type { DisplayMode } from "./viewport-api";
 
 /** Where a command came from, as shown to the person. Clicks and demo checkpoints are ours alone. */
@@ -32,6 +34,13 @@ export interface PartView {
   canUndo: boolean;
   canRedo: boolean;
   buildMs: number;
+  /** What the design checks found, worst first, and how the part will be made. */
+  issues: DesignIssue[];
+  process: Process;
+  /** Every editable number, by name, for the sliders. */
+  params: ParamView[];
+  /** The hardware linter's report for the chosen process: what glows red, and the Auto-Fix patches. */
+  lint: LintReport | null;
 }
 
 export interface TranscriptEntry {
@@ -55,6 +64,16 @@ export interface BarState {
   ms: number | null;
   /** While running: what the bar says is happening ("Measuring", "Building"). */
   working: string;
+  /** The words as the app understood them, when it had to repair what was heard. */
+  heardAs?: string;
+  /** When nothing was understood: things the person could say instead, click to run. */
+  suggest?: { text: string; pointer: boolean }[];
+}
+
+/** The parts shelf as the shell shows it. index: the open part, 0-based. */
+export interface ShelfView {
+  index: number;
+  items: { name: string; steps: number }[];
 }
 
 export interface Toast {
@@ -122,6 +141,11 @@ interface AppState {
   /** The AI endpoint dialog (Settings -> AI for free wording). */
   aiOpen: boolean;
   race: RaceState;
+  shelf: ShelfView;
+  /** Bumped when a part was put on the shelf, so the strip can light up. */
+  shelfGrew: number;
+  /** The linter finding picked in the HUD: it glows stronger on the part. */
+  lintFocus: string | null;
 }
 
 const PREFS_KEY = "spoken-parts:ui";
@@ -159,6 +183,10 @@ const EMPTY_PART: PartView = {
   canUndo: false,
   canRedo: false,
   buildMs: 0,
+  issues: [],
+  process: "cnc",
+  params: [],
+  lint: null,
 };
 
 const IDLE_BAR: BarState = { phase: "idle", id: 0, origin: "typed", text: "", chips: [], ok: true, say: "", ms: null, working: "" };
@@ -187,6 +215,9 @@ export const useApp = create<AppState>(() => ({
   settingsOpen: false,
   aiOpen: false,
   race: { visible: false, phase: "ready", startedAt: 0, elapsedMs: 0, sentences: 0 },
+  shelf: { index: 0, items: [] },
+  shelfGrew: 0,
+  lintFocus: null,
 }));
 
 const set = useApp.setState;
@@ -204,7 +235,38 @@ type SessionLike = {
   canUndo: boolean;
   canRedo: boolean;
   buildMs: number;
+  /** The parts shelf; optional so an older session still drives the shell. */
+  parts?: () => ShelfView;
+  /** The design checks and named parameters; optional for the same reason. */
+  issues?: DesignIssue[];
+  process?: Process;
+  params?: () => ParamView[];
+  lint?: LintReport;
 };
+
+/** The named parameters as the session reports them, or none when it cannot. */
+function readParams(s: SessionLike): ParamView[] {
+  try {
+    return typeof s.params === "function" ? s.params() : [];
+  } catch (e) {
+    console.error("params:", e);
+    return [];
+  }
+}
+
+/** The shelf as the session reports it, or none when it cannot. */
+function readShelf(s: SessionLike): ShelfView {
+  try {
+    const shelf = typeof s.parts === "function" ? s.parts() : null;
+    if (!shelf || !Array.isArray(shelf.items)) return { index: 0, items: [] };
+    const items = shelf.items.map((x) => ({ name: String(x?.name ?? "part"), steps: Number(x?.steps) || 0 }));
+    const index = Number.isInteger(shelf.index) && shelf.index >= 0 && shelf.index < items.length ? shelf.index : 0;
+    return { index, items };
+  } catch (e) {
+    console.error("shelf:", e);
+    return { index: 0, items: [] };
+  }
+}
 
 /** Copy the session's current state into the store. */
 export function syncPart(s: SessionLike): void {
@@ -225,7 +287,13 @@ export function syncPart(s: SessionLike): void {
       }
     }
   }
+  const shelf = readShelf(s);
+  const was = get().shelf;
+  // A part went onto the shelf: there are more parts than a moment ago. Not on the restore.
+  const grew = shelf.items.length > was.items.length && was.items.length > 0 && !get().restoring;
   set({
+    shelf,
+    shelfGrew: grew ? get().shelfGrew + 1 : get().shelfGrew,
     part: {
       summary: summarize(s),
       steps,
@@ -235,6 +303,10 @@ export function syncPart(s: SessionLike): void {
       canUndo: s.canUndo,
       canRedo: s.canRedo,
       buildMs: s.buildMs,
+      issues: Array.isArray(s.issues) ? s.issues : [],
+      process: s.process ?? "cnc",
+      params: readParams(s),
+      lint: s.lint && s.features.length ? s.lint : null,
     },
     newestStep: newest ?? get().newestStep,
   });

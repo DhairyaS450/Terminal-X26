@@ -11,44 +11,44 @@ const STYLE = `
 .spv-root { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .spv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 .spv-overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; font-family: ${CSS.ui}; }
-.spv-chip { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 9px;
-  background: color-mix(in srgb, ${CSS.panel} 92%, transparent); border: 1px solid ${CSS.line}; border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38); color: ${CSS.text}; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;
-  letter-spacing: 0.01em; opacity: 0; transition: opacity 140ms ease-out; will-change: transform, opacity; }
+.spv-chip { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 8px;
+  background: ${CSS.panel}; border: 2px solid ${CSS.line}; box-shadow: 3px 3px 0 ${CSS.line};
+  color: ${CSS.text}; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap;
+  opacity: 0; transition: opacity 140ms ease-out; will-change: transform, opacity; }
 .spv-chip.spv-on { opacity: 1; }
-.spv-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: ${CSS.accent}; box-shadow: 0 0 0 3px color-mix(in srgb, ${CSS.accent} 22%, transparent); flex: none; }
-.spv-chip.spv-selected .spv-chip-dot { background: ${CSS.select}; box-shadow: 0 0 0 3px color-mix(in srgb, ${CSS.select} 22%, transparent); }
-.spv-chip-coords { font-family: ${CSS.mono}; font-size: 11.5px; font-variant-numeric: tabular-nums; color: ${CSS.muted}; white-space: pre;
-  padding-left: 8px; border-left: 1px solid ${CSS.line}; }
+.spv-chip-dot { width: 10px; height: 10px; background: ${CSS.accent}; box-shadow: inset 0 0 0 2px ${CSS.line}; flex: none; }
+.spv-chip.spv-selected .spv-chip-dot { background: ${CSS.select}; }
+.spv-chip-coords { font-family: ${CSS.mono}; font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: ${CSS.muted}; white-space: pre;
+  padding-left: 8px; border-left: 2px solid ${CSS.line}; }
 .spv-chip-coords:empty { display: none; }
-.spv-dim { position: absolute; left: 0; top: 0; padding: 1px 7px; background: color-mix(in srgb, ${CSS.bg} 90%, transparent);
-  border: 1px solid ${CSS.line}; border-radius: 6px; color: ${CSS.text}; font-family: ${CSS.mono}; font-size: 11.5px; line-height: 16px;
+.spv-dim { position: absolute; left: 0; top: 0; padding: 2px 7px; background: ${CSS.text};
+  color: ${CSS.panel}; font-family: ${CSS.mono}; font-size: 12px; font-weight: 600; line-height: 16px;
   font-variant-numeric: tabular-nums; white-space: nowrap; display: none; will-change: transform; }
 .spv-flash { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.spv-flash-ring { position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: 50%; border: 2px solid ${CSS.accent};
-  box-shadow: 0 0 12px color-mix(in srgb, ${CSS.accent} 45%, transparent), inset 0 0 10px color-mix(in srgb, ${CSS.accent} 22%, transparent);
+.spv-flash-ring { position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: 50%; border: 4px solid ${CSS.accent};
+  box-shadow: 0 0 0 2px ${CSS.line}, inset 0 0 0 2px ${CSS.line};
   opacity: 0; animation: spv-ring ${SIZES.flashMs}ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
-.spv-flash-ring + .spv-flash-ring { border-width: 1.5px; animation-delay: 130ms; }
-.spv-flash-dot { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: ${CSS.accent};
+.spv-flash-ring + .spv-flash-ring { border-width: 2px; box-shadow: none; animation-delay: 130ms; }
+.spv-flash-dot { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; background: ${CSS.line};
   animation: spv-dot ${SIZES.flashMs}ms ease-out forwards; }
-.spv-flash-label { position: absolute; left: 0; top: 40px; transform: translateX(-50%); padding: 2px 8px; border-radius: 6px;
-  background: color-mix(in srgb, ${CSS.panel} 92%, transparent); border: 1px solid color-mix(in srgb, ${CSS.accent} 45%, ${CSS.line});
-  color: ${CSS.text}; font-size: 11.5px; line-height: 16px; font-weight: 500; white-space: nowrap; opacity: 0;
+.spv-flash-label { position: absolute; left: 0; top: 40px; transform: translateX(-50%); padding: 3px 8px;
+  background: ${CSS.accent}; border: 2px solid ${CSS.line};
+  color: ${CSS.text}; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; opacity: 0;
   animation: spv-label ${SIZES.flashMs}ms ease-out forwards; }
 @keyframes spv-ring { 0% { transform: scale(0.1); opacity: 1; } 45% { opacity: 0.85; } 100% { transform: scale(1); opacity: 0; } }
 @keyframes spv-dot { 0% { transform: scale(1.6); opacity: 1; } 100% { transform: scale(0.6); opacity: 0; } }
 @keyframes spv-label { 0% { opacity: 0; } 18% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 .spv-mark { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; transition: opacity 320ms ease-out; }
 .spv-mark.spv-on { opacity: 1; }
-.spv-mark line { stroke: ${CSS.accent}; stroke-width: 2; stroke-linecap: round; }
-.spv-mark circle { fill: ${CSS.accent}; stroke: ${CSS.bg}; stroke-width: 1.5; }
+.spv-mark line { stroke: ${CSS.line}; stroke-width: 2; stroke-linecap: square; }
+.spv-mark circle { fill: ${CSS.accent}; stroke: ${CSS.line}; stroke-width: 2; }
 .spv-mark .spv-mark-tick { stroke-width: 2.4; }
-.spv-mark .spv-mark-lead { stroke: ${CSS.accent}; stroke-width: 1.2; stroke-dasharray: 3 3; opacity: 0.85; }
-.spv-mark .spv-mark-ring { fill: none; stroke: ${CSS.accent}; stroke-width: 2.2; transform-box: fill-box; transform-origin: center; animation: spv-mark-ring 1400ms ease-in-out infinite; }
+.spv-mark .spv-mark-lead { stroke: ${CSS.line}; stroke-width: 1.4; stroke-dasharray: 4 3; opacity: 0.9; }
+.spv-mark .spv-mark-ring { fill: none; stroke: ${CSS.accent}; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: spv-mark-ring 1400ms ease-in-out infinite; }
 @keyframes spv-mark-ring { 0%, 100% { transform: scale(0.82); opacity: 0.95; } 50% { transform: scale(1.12); opacity: 0.45; } }
-.spv-mark-label { position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 8px; background: color-mix(in srgb, ${CSS.panel} 94%, transparent);
-  border: 1px solid color-mix(in srgb, ${CSS.accent} 55%, ${CSS.line}); color: ${CSS.text}; font-size: 12px; line-height: 16px; font-weight: 500;
-  white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38); opacity: 0; transition: opacity 320ms ease-out; will-change: transform; }
+.spv-mark-label { position: absolute; left: 0; top: 0; padding: 3px 9px; background: ${CSS.accent};
+  border: 2px solid ${CSS.line}; color: ${CSS.text}; font-size: 12px; line-height: 16px; font-weight: 600;
+  white-space: nowrap; box-shadow: 3px 3px 0 ${CSS.line}; opacity: 0; transition: opacity 320ms ease-out; will-change: transform; }
 .spv-mark-label.spv-on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .spv-flash-ring { animation-duration: 1ms; } }
 `;
@@ -400,38 +400,39 @@ export class Overlay {
     const css = view ? view.getComputedStyle(this.root) : null;
     const read = (name: string, fallback: string) => css?.getPropertyValue(name).trim() || fallback;
     const colors = {
-      bg: read("--bg", "#0d0f12"),
-      panel: read("--panel", "#14171c"),
-      line: read("--line", "#252a33"),
-      text: read("--text", "#e9ecf1"),
-      accent: read("--accent", "#ffb020"),
+      bg: read("--bg", "#e9e4d8"),
+      panel: read("--panel", "#f7f4ed"),
+      line: read("--line", "#151515"),
+      text: read("--text", "#151515"),
+      accent: read("--accent", "#ffc21a"),
     };
     ctx.save();
     ctx.scale(scale, scale);
     ctx.textBaseline = "middle";
-    const pill = (cx: number, cy: number, text: string, font: string, fill: string, stroke: string, padX: number, height: number) => {
+    // Square labels, like the live ones: a fill, a 2 px rule, and the words.
+    const pill = (cx: number, cy: number, text: string, font: string, fill: string, stroke: string, ink: string, padX: number, height: number) => {
       ctx.font = font;
       const w = ctx.measureText(text).width + padX * 2;
       ctx.beginPath();
-      ctx.roundRect(cx - w / 2, cy - height / 2, w, height, 6);
+      ctx.rect(cx - w / 2, cy - height / 2, w, height);
       ctx.fillStyle = fill;
       ctx.fill();
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = colors.text;
+      ctx.fillStyle = ink;
       ctx.textAlign = "center";
       ctx.fillText(text, cx, cy + 0.5);
     };
-    for (const d of this.dims) if (d.on) pill(d.x, d.y, d.text, `11.5px ${CSS.mono}`, colors.bg, colors.line, 7, 18);
+    for (const d of this.dims) if (d.on) pill(d.x, d.y, d.text, `600 12px ${CSS.mono}`, colors.text, colors.text, colors.panel, 7, 20);
     const m = this.mark;
     const s = this.markScreen;
     if (m && s.shown) {
       ctx.fillStyle = colors.accent;
-      ctx.strokeStyle = colors.accent;
+      ctx.strokeStyle = colors.line;
       if (s.line) {
         ctx.lineWidth = 2;
-        ctx.lineCap = "round";
+        ctx.lineCap = "square";
         ctx.beginPath();
         ctx.moveTo(s.ax, s.ay);
         ctx.lineTo(s.bx, s.by);
@@ -444,8 +445,10 @@ export class Overlay {
         ctx.arc(s.bx, s.by, 3.5, 0, Math.PI * 2);
       }
       ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.stroke();
       const lw = this.markLabelW;
-      pill(s.lx + lw / 2, s.ly + 11, m.label, `500 12px ${CSS.ui}`, colors.panel, colors.accent, 9, 22);
+      pill(s.lx + lw / 2, s.ly + 11, m.label, `600 12px ${CSS.ui}`, colors.accent, colors.line, colors.text, 9, 22);
     }
     ctx.restore();
   }

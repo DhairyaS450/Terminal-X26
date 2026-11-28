@@ -3,33 +3,40 @@
 // pointer context, turns the command into feature-list changes, and asks the
 // kernel to rebuild. A change that breaks the part is rejected, not kept.
 
-import { cap, describeFeature, holeLabel, massText, materialName, mm, partName } from "./describe";
+import { cap, describeFeature, holeLabel, massText, materialName, mm, partName, partWords } from "./describe";
+import { checkDesign, PROCESS_KEYS, PROCESSES, processFor, realIssues } from "./dfm";
+import { asDesignIssue, clampWords, fromProcess, LINT_PROFILES, lintModel, wireReport } from "./linter";
+import type { LintIssue, LintReport } from "./linter";
+import { findParam, listParams, paramCommand } from "./params";
+import type { ParamView } from "./params";
+import { STAND_DEFAULTS, standProblem } from "./stand";
 import { add, cross, dist, dot, edgeInClass, faceAxes, mul, relOf, sub } from "./geom";
 import { num } from "./numbers";
-import type { SavedState, SessionApi } from "./protocol";
-import { counterbore, countersink, findKit, findMaterial, holeDiameter, KITS, MATERIALS, metricSpec, MOTOR_MOUNTS } from "./standards";
+import type { PartsList, SavedState, SessionApi } from "./protocol";
+import { counterbore, countersink, findKit, findMaterial, holeDiameter, KITS, MATERIALS, metricSpec, MOTOR_MOUNTS, nextMetric } from "./standards";
 import type {
-  Anchor, BaseDim, Command, EdgeClass, EdgeSel, EdgeTarget, ExecResult, ExportedFile, FaceMeta, FaceRef, FaceTarget, Feature,
-  FeatureKind, FeatureTarget, GlanceBlock, HoleFeature, Kernel, OnIds, PartGeometry, PatternFeature, PocketFeature, PointerContext, SlotFeature, StepStatus, UiEffect, Vec3, Where,
+  Anchor, BaseDim, Command, DesignIssue, EdgeClass, EdgeSel, EdgeTarget, ExecResult, ExportedFile, FaceMeta, FaceRef, FaceTarget, Feature,
+  FeatureKind, FeatureTarget, GlanceBlock, HoleFeature, Kernel, OnIds, PartGeometry, PatternFeature, PocketFeature, PointerContext, Process, SlotFeature, StandFeature, StepStatus, UiEffect, Vec3, Where,
 } from "./types";
 import { NO_POINTER } from "./types";
 
 /** A problem the person can fix by saying something different. */
 class Oops extends Error {}
 
-const BASE: FeatureKind[] = ["plate", "lbracket", "disc"];
+const BASE: FeatureKind[] = ["plate", "lbracket", "disc", "stand"];
 const CUTTABLE: FeatureKind[] = ["hole", "slot", "pocket"];
 const FACE_DIR: Record<Exclude<FaceTarget, "pointer">, Vec3> = {
   top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0],
 };
 const START_HINT = 'Start a part first. Say "start a plate, 96 by 64, 3 thick".';
 
-const round = (n: number, step = 0.01) => Math.round(n / step) * step;
+// Decimal-clean, so a size set to 3.3 is stored as 3.3 and not 3.3000000000000003.
+const round = (n: number, step = 0.01) => Number((Math.round(n / step) * step).toFixed(6));
 const header = (trailing: string, icon = "sparkle"): GlanceBlock => ({ type: "header", icon, title: "Spoken Parts", trailing: cap(trailing, 40) });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const KIND_NAME: Record<FeatureKind, string> = {
-  plate: "plate", lbracket: "bracket", disc: "disc", extrude: "extrude", hole: "hole", slot: "slot", pocket: "pocket",
+  plate: "plate", lbracket: "bracket", disc: "disc", stand: "stand", extrude: "extrude", hole: "hole", slot: "slot", pocket: "pocket",
   pattern: "pattern", cpattern: "pattern", fillet: "fillet", chamfer: "chamfer", grid: "hole grid", script: "script", rotate: "rotation",
 };
 /** The longest script a step may hold, in characters. */
@@ -53,11 +60,24 @@ export class Session implements SessionApi {
   material = "aluminium";
   kit = "gobilda";
   buildMs = 0;
+  /** What the design checks found on the part as it stands, worst first. Brought up to date with every change. */
+  issues: DesignIssue[] = [];
+  /** The hardware linter's report for the chosen process, from the same pass as `issues`. */
+  lint: LintReport = lintModel({ features: [], steps: [], geometry: null }, "cnc");
   onChange: (() => void) | null = null;
 
+  /** The way of making it the person chose; null while it follows the material. */
+  private chosen: Process | null = null;
   private edgeFacesOf: { g: PartGeometry; map: number[][] } | null = null;
+  /** The open part's history. Every part on the shelf keeps its own; these are the open one's. */
   private undoStack: Feature[][] = [];
   private redoStack: Feature[][] = [];
+  /**
+   * The parts shelf. The open part's live state is in features / undoStack /
+   * redoStack; its entry here is brought up to date whenever another part opens.
+   */
+  private shelf: Shelved[] = [{ features: [], undo: [], redo: [] }];
+  private open = 0;
   private seq = 0;
   /** The hole a sentence with no size means: the newest one still on the part, else M4. */
   private recentHole(): { dia: number; spec?: string } {
@@ -67,6 +87,48 @@ export class Session implements SessionApi {
 
   constructor(private kernel: Kernel) {}
 
+  /** How the part will be made: what was chosen, else what its material is usually made by. */
+  get process(): Process {
+    return this.chosen ?? processFor(this.material);
+  }
+
+  /** Every editable number of every step, by name. */
+  params(): ParamView[] {
+    return listParams(this.features);
+  }
+
+  /** Run the design checks again on the part as it stands. */
+  private recheck(): void {
+    const state = { features: this.features, steps: this.steps, geometry: this.geometry, material: this.material };
+    const found = checkDesign({ ...state, process: this.process });
+    // How it will be made goes through the linter, one list per process; physics is the same whatever makes it.
+    this.lint = lintModel(state, fromProcess(this.process), found);
+    const RANK = { error: 0, warn: 1, info: 2 } as const;
+    this.issues = [...found.filter((i) => i.group === "physics"), ...this.lint.issues.map(asDesignIssue)].sort(
+      (a, b) => RANK[a.severity] - RANK[b.severity] || (a.group === b.group ? 0 : a.group === "physics" ? -1 : 1),
+    );
+  }
+
+  /** Every real problem in one spoken sentence of 15 words at most, with "Say fix it" when it fits. */
+  private headline(): string {
+    const real = realIssues(this.issues);
+    const label = LINT_PROFILES[fromProcess(this.process)].label;
+    if (!real.length) return this.lint.summary;
+    const head = `${plural(real.length, "issue")} for ${label}. ${real[0].title.replace(/\.$/, "")}.`;
+    const full = real.some((i) => i.fix) ? `${head} Say "fix it".` : head;
+    return full.split(/\s+/).length <= 15 ? full : clampWords(head, 15);
+  }
+
+  /** The sentence for a problem that was not there before: the worst new one. */
+  private alertSince(before: Set<string>): string | undefined {
+    const fresh = realIssues(this.issues).find((i) => !before.has(i.id));
+    return fresh ? `Heads up: ${fresh.say}${fresh.fix ? ' Say "fix it".' : ""}` : undefined;
+  }
+
+  private issueIds(): Set<string> {
+    return new Set(realIssues(this.issues).map((i) => i.id));
+  }
+
   get canUndo(): boolean {
     return this.undoStack.length > 0;
   }
@@ -75,21 +137,72 @@ export class Session implements SessionApi {
   }
 
   save(): SavedState {
-    return { version: 1, features: this.features, material: this.material, kit: this.kit };
+    this.stash();
+    return { version: 1, features: this.features, material: this.material, kit: this.kit, ...(this.chosen ? { process: this.chosen } : {}), parts: this.shelf.map((p) => ({ features: p.features })), open: this.open };
   }
 
+  /**
+   * Loads a saved state. `features` is always the open part (a caller may have
+   * trimmed it); `parts` is the rest of the shelf. A state saved before the
+   * shelf existed has no `parts`: it is one part.
+   */
   async load(state: SavedState): Promise<void> {
     if (!state || state.version !== 1 || !Array.isArray(state.features)) return;
     if (findMaterial(state.material)) this.material = state.material;
     if (findKit(state.kit)) this.kit = state.kit;
+    this.chosen = state.process && PROCESS_KEYS.includes(state.process) ? state.process : null;
     // A saved part from an older build or a hand-edited file: keep only steps this build knows.
     const known = new Set<string>(Object.keys(KIND_NAME));
-    const features = state.features.filter((f): f is Feature => !!f && typeof f === "object" && typeof f.id === "string" && known.has(f.kind));
-    for (const f of features) this.seq = Math.max(this.seq, Number(/\d+/.exec(f.id)?.[0] ?? 0));
+    const clean = (list: unknown[]) => list.filter((f): f is Feature => !!f && typeof f === "object" && typeof (f as Feature).id === "string" && known.has((f as Feature).kind));
+    const features = clean(state.features);
+    const saved = Array.isArray(state.parts) ? state.parts : [];
+    const open = Number.isInteger(state.open) && state.open! >= 0 && state.open! < saved.length ? state.open! : -1;
+    let parts: Feature[][];
+    let index: number;
+    if (open < 0) {
+      parts = [features];
+      index = 0;
+    } else {
+      parts = [];
+      index = 0;
+      saved.slice(0, SHELF_MAX).forEach((p, i) => {
+        if (i === open) {
+          index = parts.length;
+          parts.push(features);
+        } else if (p && typeof p === "object" && Array.isArray(p.features)) parts.push(clean(p.features));
+      });
+      if (!parts.length) parts = [features];
+    }
+    for (const list of parts) for (const f of list) this.seq = Math.max(this.seq, Number(/\d+/.exec(f.id)?.[0] ?? 0));
+    this.shelf = parts.map((f) => ({ features: f, undo: [], redo: [] }));
+    this.open = index;
     const res = await this.kernel.build(features);
     this.undoStack = [];
     this.redoStack = [];
     this.adopt(features, res.steps, res.geometry, res.ms);
+  }
+
+  /** The parts shelf as the shell shows it. */
+  parts(): PartsList {
+    this.stash();
+    return { index: this.open, items: this.shelf.map((p) => ({ name: shelfName(p.features), steps: p.features.length })) };
+  }
+
+  /** Brings the open part's entry on the shelf up to date with its live state. */
+  private stash(): void {
+    this.shelf[this.open] = { features: this.features, undo: this.undoStack, redo: this.redoStack };
+  }
+
+  /** Opens part `i` (0-based): its own steps and its own undo and redo. */
+  private async openPart(i: number): Promise<void> {
+    this.stash();
+    const p = this.shelf[i];
+    // Build first: if the kernel fails, nothing has switched.
+    const res = await this.kernel.build(p.features);
+    this.open = i;
+    this.undoStack = p.undo;
+    this.redoStack = p.redo;
+    this.adopt(p.features, res.steps, res.geometry, res.ms);
   }
 
   async run(commands: Command[], ptr: PointerContext = NO_POINTER): Promise<ExecResult[]> {
@@ -128,6 +241,7 @@ export class Session implements SessionApi {
     this.steps = steps;
     this.geometry = geometry;
     this.buildMs = ms;
+    this.recheck();
     this.onChange?.();
   }
 
@@ -152,20 +266,26 @@ export class Session implements SessionApi {
   }
 
   /** Rebuild with `next`; keep it only if nothing that worked before is now broken. */
-  private async commit(type: Command["type"], next: Feature[], say: (steps: StepStatus[], g: PartGeometry | null) => string, extra: Partial<ExecResult> = {}): Promise<ExecResult> {
+  private async commit(
+    type: Command["type"], next: Feature[], say: (steps: StepStatus[], g: PartGeometry | null) => string, extra: Partial<ExecResult> = {},
+    broke?: (step: number, title: string) => string,
+  ): Promise<ExecResult> {
     const before = new Map(this.steps.map((s) => [s.id, s.ok]));
     const res = await this.kernel.build(next);
     const bad = res.steps.find((s) => !s.ok && before.get(s.id) !== false);
     if (bad) {
       const i = next.findIndex((f) => f.id === bad.id);
       const fresh = !before.has(bad.id);
+      if (!fresh && broke) throw new Oops(broke(i + 1, describeFeature(next[i]).title));
       throw new Oops(fresh ? (bad.error ?? "That does not work on this part.") : `That would break step ${i + 1}, ${describeFeature(next[i]).title}. ${bad.error ?? ""}`.trim());
     }
     this.undoStack.push(this.features);
     if (this.undoStack.length > 300) this.undoStack.shift();
     this.redoStack = [];
+    const known = this.issueIds();
     this.adopt(next, res.steps, res.geometry, res.ms);
-    return { ok: true, type, say: say(res.steps, res.geometry), changed: true, ...extra };
+    const alert = this.alertSince(known);
+    return { ok: true, type, say: say(res.steps, res.geometry), changed: true, ...(alert ? { alert } : {}), ...extra };
   }
 
   private statusOf(steps: StepStatus[], id: string): StepStatus | undefined {
@@ -655,16 +775,23 @@ export class Session implements SessionApi {
         if (len < wid) throw new Oops("A slot is longer than it is wide. Say the length first.");
         const { anchor } = this.anchor(cmd.where.at === "corners" ? { at: "pointer" } : cmd.where, ptr, "slot", cmd.face, wid);
         const f: Feature = { id: this.id(), kind: "slot", at: anchor, len, wid, ang: cmd.ang ?? 0, depth: cmd.depth };
-        return this.commit("slot", [...this.features, f], () => `Slot ${mm(len)} by ${mm(wid)}${cmd.depth ? `, ${mm(cmd.depth)} deep` : ""}.`);
+        return this.commit("slot", [...this.features, f], () => `Slot ${mm(len)} by ${mm(wid)}${f.ang ? `, at ${mm(f.ang)} degrees` : ""}${cmd.depth ? `, ${mm(cmd.depth)} deep` : ""}.`);
       }
       case "pocket": {
         if (!cmd.w || !cmd.h) throw new Oops("How big? Say something like a 20 by 10 pocket.");
         const { anchor } = this.anchor(cmd.where.at === "corners" ? { at: "pointer" } : cmd.where, ptr, "pocket", cmd.face, Math.min(cmd.w, cmd.h));
         const b = this.base();
         const through = cmd.depth === 0;
-        const depth = through ? undefined : (cmd.depth ?? round((b && "t" in b ? b.t : 2) / 2));
+        let depth = through ? undefined : (cmd.depth ?? round((b && "t" in b ? b.t : 2) / 2));
+        // A pocket as deep as the part, or deeper, is a cutout: say so, and do not report a depth the part cannot have.
+        const thick = this.thicknessUnder(anchor);
+        const goesThrough = depth !== undefined && Number.isFinite(thick) && depth >= thick - 0.01;
+        if (goesThrough) depth = undefined;
         const f: Feature = { id: this.id(), kind: "pocket", at: anchor, w: cmd.w, h: cmd.h, r: cmd.r ?? 0, ang: 0, depth };
-        return this.commit("pocket", [...this.features, f], () => (depth === undefined ? `Cutout ${mm(cmd.w!)} by ${mm(cmd.h!)}.` : `Pocket ${mm(cmd.w!)} by ${mm(cmd.h!)}, ${mm(depth)} deep.`));
+        const corners = f.r > 0 ? `, ${mm(f.r)} corners` : "";
+        return this.commit("pocket", [...this.features, f], () =>
+          goesThrough ? `That cuts right through the ${mm(thick)} thick ${KIND_NAME[b?.kind ?? "plate"]}: a ${mm(cmd.w!)} by ${mm(cmd.h!)} cutout${corners}.`
+          : depth === undefined ? `Cutout ${mm(cmd.w!)} by ${mm(cmd.h!)}${corners}.` : `Pocket ${mm(cmd.w!)} by ${mm(cmd.h!)}, ${mm(depth)} deep${corners}.`);
       }
       case "pattern":
         return this.pattern(cmd, ptr);
@@ -678,7 +805,11 @@ export class Session implements SessionApi {
       case "edit":
         return this.edit(cmd, ptr);
       case "resize":
-        return this.resize(cmd.dim, cmd.value, cmd.delta);
+        return this.resize(cmd.dim, cmd.value, cmd.delta, cmd.dir, cmd.big, cmd.times);
+      case "repeat":
+        return this.repeat(cmd.where ?? { at: "pointer" }, ptr);
+      case "part":
+        return this.part(cmd);
       case "delete": {
         const gone = new Set(this.targets(cmd.target, ptr).map((f) => f.id));
         if (this.features[0] && gone.has(this.features[0].id)) {
@@ -719,7 +850,8 @@ export class Session implements SessionApi {
       }
       case "reset":
         if (!this.features.length) throw new Oops("There is nothing to clear.");
-        return this.commit("reset", [], () => "Cleared. Say undo to bring it back.");
+        // Only the open part: the others on the shelf stay as they are.
+        return this.commit("reset", [], () => `Cleared. Say undo to bring it back.${this.shelf.length > 1 ? ` Your other ${this.shelf.length === 2 ? "part is" : "parts are"} kept.` : ""}`);
       case "view":
         return this.ui(cmd.type, { ui: "view", view: cmd.view }, { top: "Top view.", bottom: "Bottom view.", front: "Front view.", back: "Back view.", left: "Left view.", right: "Right view.", iso: "Isometric view.", flip: "Flipped.", fit: "Fitted to the screen." }[cmd.view]);
       case "display": {
@@ -758,6 +890,7 @@ export class Session implements SessionApi {
         const m = findMaterial(cmd.material);
         if (!m) throw new Oops(`I do not know that material. Try ${MATERIALS.slice(0, 4).map((x) => x.key).join(", ")}.`);
         this.material = m.key;
+        this.recheck();
         this.onChange?.();
         return { ok: true, type: cmd.type, say: `Material set to ${m.name}.`, changed: false };
       }
@@ -782,6 +915,57 @@ export class Session implements SessionApi {
       }
       case "script":
         return this.script(cmd, ptr);
+      case "check":
+        return this.check(cmd.process);
+      case "fix":
+        return this.fix(cmd);
+      case "process": {
+        const spec = PROCESSES[cmd.process];
+        if (!spec) throw new Oops("I know 3D printing, laser cutting and CNC milling.");
+        this.chosen = cmd.process;
+        this.recheck();
+        this.onChange?.();
+        const label = LINT_PROFILES[fromProcess(cmd.process)].label;
+        const pointed = this.lint.issues.find((i) => i.at);
+        return {
+          ok: true, type: cmd.type, changed: false,
+          say: this.features.length ? this.headline() : `Linting for ${label} now.`,
+          data: { process: fromProcess(cmd.process), report: wireReport(this.lint) },
+          effects: pointed?.at ? [{ ui: "mark", at: pointed.at, from: pointed.from, to: pointed.to, label: cap(pointed.message.replace(/\.$/, ""), 40) }] : undefined,
+          card: this.features.length ? this.lintCard() : undefined,
+        };
+      }
+      case "param": {
+        this.need();
+        const p = findParam(this.features, cmd.name);
+        if (!p) {
+          const names = this.params().slice(0, 8).map((x) => x.name.replace(/_/g, " "));
+          throw new Oops(`There is no ${cmd.name.replace(/_/g, " ")} on this part. It has ${names.join(", ")}.`);
+        }
+        if (cmd.value === undefined && cmd.delta === undefined) throw new Oops(`Set the ${p.label.toLowerCase()} to what? It is ${mm(p.value)} now.`);
+        const res = await this.dispatch(paramCommand(p, cmd.value ?? p.value + (cmd.delta ?? 0)), NO_POINTER);
+        return { ...res, type: "param" };
+      }
+      case "snapshot": {
+        // The shell takes the picture: it owns the screen. This says what is in it.
+        const g = this.need();
+        const real = realIssues(this.issues);
+        return {
+          ok: true, type: "snapshot", changed: false,
+          say: "Here is the part as it looks now.",
+          effects: cmd.view ? [{ ui: "view", view: cmd.view }] : undefined,
+          data: {
+            part: partName(this.features), view: cmd.view ?? "current", steps: this.features.length,
+            size: [round(g.max[0] - g.min[0]), round(g.max[1] - g.min[1]), round(g.max[2] - g.min[2])],
+            design_issues: real.map((i) => i.title),
+          },
+        };
+      }
+      case "adopt": {
+        const feats = this.reId(cmd.features);
+        if (!feats.length || !BASE.includes(feats[0].kind)) throw new Oops("That file has no part in it that I can rebuild.");
+        return this.place(feats, cmd.note ?? `Brought in ${cmd.name ?? "the part"} as ${plural(feats.length, "editable step")}.`, "adopt");
+      }
     }
   }
 
@@ -901,6 +1085,134 @@ export class Session implements SessionApi {
     };
   }
 
+  /** Steps from outside get this session's own ids, with patterns still pointing at the step they copy. */
+  private reId(list: Feature[]): Feature[] {
+    const known = new Set<string>(Object.keys(KIND_NAME));
+    const clean = (Array.isArray(list) ? list : []).filter((f): f is Feature => !!f && typeof f === "object" && known.has((f as Feature).kind));
+    const ids = new Map<string, string>();
+    for (const f of clean) ids.set(f.id, this.id());
+    return clean.map((f) => {
+      const next = { ...f, id: ids.get(f.id) as string } as Feature;
+      if (next.kind === "pattern" || next.kind === "cpattern") next.src = ids.get(next.src) ?? next.src;
+      return next;
+    });
+  }
+
+  // ---------------------------------------------------------------- design checks
+
+  /** The notch card for a lint: red or green, the findings, and what Auto-Fix would do. */
+  private lintCard(changes?: string[]): GlanceBlock[] {
+    const real = realIssues(this.issues);
+    const errors = real.filter((i) => i.severity === "error").length;
+    const fixable = real.some((i) => i.fix);
+    const label = LINT_PROFILES[fromProcess(this.process)].label;
+    const rows = changes?.length
+      ? changes.slice(0, 5).map((c) => ({ icon: "check", title: cap(fixed(c), 60), badge: { text: "Fixed", tone: "good" } }))
+      : this.issues.slice(0, 5).map((i) => ({
+          icon: i.severity === "info" ? "check" : "x",
+          title: cap(i.title, 60),
+          subtitle: cap(i.fix ? `${i.detail} · fix: ${lower(i.fix.label)}` : i.detail, 72),
+          badge: i.severity === "info" ? undefined : { text: i.severity === "error" ? "Error" : "Warning", tone: i.severity === "error" ? "bad" : "neutral" },
+        }));
+    return [
+      header(real.length ? `${plural(real.length, "issue")} · ${label}` : `Manufacturable · ${label}`, real.length ? "x" : "check"),
+      ...(rows.length ? [{ type: "list", rows }] : [{ type: "stats", items: [{ label: "Errors", value: String(errors), tone: errors ? "bad" : "good" }, { label: "Warnings", value: String(real.length - errors), tone: real.length - errors ? "neutral" : "good" }] }]),
+      { type: "badges", items: [{ text: cap(label, 24), tone: "neutral" }, { text: real.length ? (fixable ? `Say "fix it for ${label}"` : "Needs a redesign") : "Ready to export", tone: real.length ? "bad" : "good" }] },
+    ];
+  }
+
+  private check(process?: Process): ExecResult {
+    this.need();
+    if (process && process !== this.chosen) {
+      this.chosen = process;
+      this.recheck();
+      this.onChange?.();
+    }
+    const real = realIssues(this.issues);
+    const pointed = this.issues.find((i) => i.at && i.severity !== "info");
+    return {
+      ok: true, type: "check", changed: false, say: this.headline(),
+      data: {
+        process: fromProcess(this.process), passes: !real.length, report: wireReport(this.lint),
+        issues: this.issues.map((i) => ({ rule: i.code ?? i.rule, severity: i.severity, title: i.title, say: i.say, detail: i.detail, step: i.step ?? null, fix: i.fix?.label ?? null })),
+      },
+      effects: pointed?.at ? [{ ui: "mark", at: pointed.at, from: pointed.from, to: pointed.to, label: cap(pointed.title, 40) }] : undefined,
+      card: this.lintCard(),
+    };
+  }
+
+  /**
+   * Repair what the checks found, through the same commands a person would say. One spoken fix is
+   * one undo. With a process it is Auto-Fix: switch to it, then repair every finding that has a patch.
+   */
+  private async fix(cmd: Extract<Command, { type: "fix" }>): Promise<ExecResult> {
+    this.need();
+    if (cmd.process && cmd.process !== this.process) {
+      this.chosen = cmd.process;
+      this.recheck();
+      this.onChange?.();
+    }
+    const all = cmd.all || !!cmd.process;
+    const label = LINT_PROFILES[fromProcess(this.process)].label;
+    const beforeIssues = wireReport(this.lint).issues;
+    const pool = () => this.issues.filter((i) => i.fix && (!cmd.rule || i.rule === cmd.rule));
+    if (!pool().length) {
+      const real = realIssues(this.issues);
+      if (!real.length) {
+        return {
+          ok: true, type: "fix", changed: false, say: `Nothing to fix. Manufacturable for ${label}.`,
+          data: { beforeIssues, afterReport: wireReport(this.lint), changesApplied: [] }, card: this.lintCard(),
+        };
+      }
+      const stuck = cmd.rule ? this.issues.find((i) => i.rule === cmd.rule) : real[0];
+      throw new Oops(stuck ? `That one has no one-step fix. ${stuck.say}` : "There is no problem like that on this part.");
+    }
+    const start = this.features;
+    const mark = this.undoStack.length;
+    const done: string[] = [];
+    const applied: { rule: string; fixDescription: string; commands: Command[] }[] = [];
+    const tried = new Set<string>();
+    let failed = "";
+    for (let round = 0; round < (all ? 12 : 1); round++) {
+      const next = pool().find((i) => !tried.has(i.id));
+      if (!next?.fix) break;
+      tried.add(next.id);
+      let ok = true;
+      for (const c of next.fix.commands) {
+        const r = await this.exec(c, NO_POINTER);
+        if (!r.ok) {
+          ok = false;
+          failed = r.say;
+          break;
+        }
+      }
+      if (ok) {
+        done.push(next.fix.label);
+        applied.push({ rule: next.code ?? next.rule, fixDescription: next.fix.label, commands: next.fix.commands });
+      }
+    }
+    if (!done.length) throw new Oops(`That fix did not work. ${failed}`.trim());
+    const changed = this.features !== start;
+    if (changed) {
+      // Every change the fix made comes back with one undo, to compare before and after.
+      this.undoStack.length = Math.min(mark, this.undoStack.length);
+      this.undoStack.push(start);
+      this.redoStack = [];
+    }
+    const left = realIssues(this.issues);
+    const now = LINT_PROFILES[fromProcess(this.process)].label;
+    const say = all
+      ? left.length
+        ? clampWords(`Fixed ${plural(done.length, "issue")}. ${plural(left.length, "issue")} left: ${lower(left[0].title)}.`, 15)
+        : `Fixed ${plural(done.length, "issue")}. Manufacturable for ${now}.`
+      : clampWords(`${fixed(done[0])}. ${left.length ? `${plural(left.length, "issue")} left.` : `Manufacturable for ${now}.`}`, 15);
+    return {
+      ok: true, type: "fix", changed, say,
+      data: { fixed: done, left: left.length, beforeIssues, afterReport: wireReport(this.lint), changesApplied: applied },
+      card: this.lintCard(done),
+    };
+  }
+
   private ui(type: Command["type"], effect: UiEffect, say: string): ExecResult {
     return { ok: true, type, say, changed: false, effects: [effect] };
   }
@@ -932,6 +1244,19 @@ export class Session implements SessionApi {
         } else feats.push({ id: this.id(), kind: "hole", layout: { type: "corners", inset: this.inset(holeSpec.dia, w, d), face }, ...holeSpec });
         say = `Plate, ${mm(w)} by ${mm(d)}, ${mm(t)} thick, with ${n === 1 ? "a" : n === 2 ? "two" : "four"} ${holeLabel({ ...holeSpec, id: "", kind: "hole" })} hole${n === 1 ? "" : "s"}.`;
       }
+    } else if (cmd.shape === "stand") {
+      const d = STAND_DEFAULTS[cmd.device ?? ((cmd.width ?? 0) >= 140 ? "tablet" : "phone")];
+      const stand: StandFeature = {
+        id: this.id(), kind: "stand",
+        w: pos(cmd.width, d.w, "width"), base: pos(cmd.length, d.base, "length"), h: pos(cmd.height, d.h, "height"), ang: pos(cmd.angle, d.ang, "angle"),
+        lip: cmd.lip ?? d.lip, gap: pos(cmd.gap, d.gap, "gap"), t: pos(cmd.thickness, d.t, "thickness"),
+      };
+      const problem = standProblem(stand);
+      if (problem) throw new Oops(problem);
+      feats.push(stand);
+      // A stand is printed: weigh and check it as plastic unless the person already chose one.
+      if (processFor(this.material) !== "fdm" && !this.chosen) this.material = "pla";
+      say = `${stand.w >= 140 ? "Tablet" : "Phone"} stand, ${mm(stand.base)} deep, ${mm(stand.w)} wide, leaning at ${mm(stand.ang)} degrees.`;
     } else if (cmd.shape === "disc") {
       const dia = pos(cmd.diameter, 60, "diameter");
       const t = pos(cmd.thickness, 3, "thickness");
@@ -963,7 +1288,143 @@ export class Session implements SessionApi {
         say = `L-bracket, ${mm(a)} by ${mm(b)}, ${mm(w)} wide, with ${plural(at.length, `${holeLabel({ ...holeSpec, id: "", kind: "hole" })} hole`)}.`;
       }
     }
-    return this.commit("create", feats, () => say);
+    return this.place(feats, say, "create");
+  }
+
+  /** Put a whole new part on screen: in place when nothing is open, else as the next part on the shelf. */
+  private async place(feats: Feature[], say: string, type: "create" | "adopt"): Promise<ExecResult> {
+    // An empty part (a fresh session, or one cleared with "start over") is filled in place.
+    if (!this.features.length) return this.commit(type, feats, () => say);
+    // The same part again on a part nothing was done to yet: a sentence said or delivered twice.
+    const bare = (list: Feature[]) => JSON.stringify(list.map(({ id: _id, ...rest }) => rest));
+    if (bare(feats) === bare(this.features)) {
+      return { ok: true, type, say: `That ${partWords(feats).split(",")[0]} is already there: ${partWords(feats).replace(/^[^,]*, /, "")}. Say start over to clear it.`, changed: false, data: this.partData() };
+    }
+    if (this.shelf.length >= SHELF_MAX) {
+      throw new Oops(`You have ${SHELF_MAX} parts, the most I keep. Say delete part 1 to make room, or start over to reuse this one.`);
+    }
+    // A new part never throws the old one away: the old one stays on the shelf.
+    const res = await this.kernel.build(feats);
+    const bad = res.steps.find((s) => !s.ok);
+    if (bad) throw new Oops(bad.error ?? "That part does not build. Try other sizes.");
+    const prev = this.open + 1;
+    this.stash();
+    this.shelf.push({ features: [], undo: [], redo: [] });
+    this.open = this.shelf.length - 1;
+    // Undo on the new part empties it; the old part is still on the shelf either way.
+    this.undoStack = [[]];
+    this.redoStack = [];
+    this.adopt(feats, res.steps, res.geometry, res.ms);
+    const n = this.open + 1;
+    const alert = this.alertSince(new Set());
+    return { ok: true, type, say: `${say} This is part ${n}. Part ${prev} is kept: say open part ${prev}.`, changed: true, data: this.partData(), ...(alert ? { alert } : {}) };
+  }
+
+  // ---------------------------------------------------------------- parts shelf
+
+  private partData(): Record<string, unknown> {
+    return { part: this.open + 1, parts: this.shelf.length };
+  }
+
+  /** "Part 2: plate, 96 by 64, 3 thick, 4 steps." */
+  private partLine(i: number): string {
+    const f = i === this.open ? this.features : this.shelf[i].features;
+    if (!f.length) return `part ${i + 1}, empty`;
+    return `part ${i + 1}, ${partWords(f)}${f.length > 1 ? `, ${plural(f.length, "step")}` : ""}`;
+  }
+
+  private async part(cmd: Extract<Command, { type: "part" }>): Promise<ExecResult> {
+    this.stash();
+    const count = this.shelf.length;
+    const data = () => this.partData();
+    const opened = (i: number) => {
+      const f = this.shelf[i].features;
+      return f.length ? `Part ${i + 1} is open: ${partWords(f)}.` : `Part ${i + 1} is open. It is empty: say start a plate to make one.`;
+    };
+    const which = (n: number | undefined, verb: string): number => {
+      if (n === undefined) return this.open;
+      if (!(Number.isInteger(n) && n >= 1)) throw new Oops(`Say a part number, like ${verb} part 1.`);
+      if (n > count) throw new Oops(count === 1 ? `There is only one part.` : `There is no part ${n}. There are ${count} parts: say ${verb} part 1 to ${count}.`);
+      return n - 1;
+    };
+    switch (cmd.op) {
+      case "list": {
+        const lines = this.shelf.map((_, i) => this.partLine(i));
+        const say = count === 1 ? `One part, and it is open: ${lines[0].replace(/^part 1, /, "")}.` : `${count} parts. ${lines.map((l) => cap(l.charAt(0).toUpperCase() + l.slice(1), 120)).join(". ")}. Part ${this.open + 1} is open.`;
+        return { ok: true, type: "part", say, changed: false, data: data(), card: [header(`${plural(count, "part")}`, "list"), { type: "list", rows: this.shelf.map((p, i) => ({ title: cap(`${i + 1}. ${shelfName(p.features)}`, 60), subtitle: cap(`${plural(p.features.length, "step")}${i === this.open ? ", open" : ""}`, 72) })) }] };
+      }
+      case "open": {
+        if (cmd.n === undefined && cmd.kind) {
+          // "Take me back to the plate": the nearest part of that kind, the open one last.
+          const name = KIND_NAME[cmd.kind];
+          const matches = this.shelf.map((p, i) => ({ i, k: p.features[0]?.kind })).filter((x) => x.k === cmd.kind).map((x) => x.i);
+          if (!matches.length) throw new Oops(`There is no ${name} on the shelf. ${count === 1 ? "There is only one part." : `Say open part 1 to ${count}.`}`);
+          const others = matches.filter((i) => i !== this.open);
+          if (!others.length) return { ok: true, type: "part", say: `The ${name} is part ${this.open + 1}, and it is open.`, changed: false, data: data() };
+          const i = others[others.length - 1];
+          await this.openPart(i);
+          return { ok: true, type: "part", say: opened(i), changed: true, data: data() };
+        }
+        if (cmd.n === undefined) throw new Oops(count === 1 ? "There is only one part." : `Which part? Say open part 1 to ${count}.`);
+        const i = which(cmd.n, "open");
+        if (i === this.open) return { ok: true, type: "part", say: `Part ${i + 1} is already open.`, changed: false, data: data() };
+        await this.openPart(i);
+        return { ok: true, type: "part", say: opened(i), changed: true, data: data() };
+      }
+      case "next":
+      case "prev": {
+        if (count === 1) throw new Oops("There is only one part. Say start a plate to make another.");
+        const i = (this.open + (cmd.op === "next" ? 1 : -1) + count) % count;
+        await this.openPart(i);
+        return { ok: true, type: "part", say: opened(i), changed: true, data: data() };
+      }
+      case "delete": {
+        const i = which(cmd.n, "delete");
+        const gone = this.shelf[i].features;
+        if (count === 1) {
+          throw new Oops(gone.length ? 'This is your only part, so I kept it. Say start over to clear it.' : "There is nothing to delete.");
+        }
+        const what = gone.length ? `part ${i + 1}, ${partWords(gone)}, with ${plural(gone.length, "step")}` : `part ${i + 1}, which was empty`;
+        // Deleting the open part opens the one before it (or the next, for part 1) first.
+        if (i === this.open) await this.openPart(i > 0 ? i - 1 : 1);
+        this.shelf.splice(i, 1);
+        if (this.open > i) this.open -= 1;
+        this.onChange?.();
+        const now = this.open + 1;
+        const left = this.shelf.length > 1 ? ` ${plural(this.shelf.length, "part")} left.` : " It is the only part now.";
+        return { ok: true, type: "part", say: `Deleted ${what}. Part ${now} is open: ${this.features.length ? partWords(this.features) : "empty"}.${left}`, changed: true, data: data() };
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- repeat
+
+  /** "Another one here": the newest hole, slot, pocket or kit step again, at `where`. */
+  private async repeat(where: Where, ptr: PointerContext): Promise<ExecResult> {
+    if (!this.features.length) throw new Oops(START_HINT);
+    const last = [...this.features].reverse().find((f) => f.kind === "hole" || f.kind === "slot" || f.kind === "pocket" || f.kind === "grid");
+    if (!last) throw new Oops("There is nothing to repeat yet. Add a hole, a slot or a pocket first.");
+    const name = last.kind === "grid" ? "hole grid" : last.kind === "hole" && last.tag ? last.tag.replace(/ (bolts|pilot)$/, " mount") : KIND_NAME[last.kind];
+    if (where.at === "pointer" && !ptr.hover && !ptr.near && !ptr.selection.faces.length) {
+      throw new Oops(`Point at where the next ${name} goes, then say "another one here".`);
+    }
+    let cmd: Command;
+    if (last.kind === "grid") cmd = { type: "kit", what: "grid", kit: last.kit, where };
+    else if (last.kind === "hole" && last.tag) {
+      const motor = /NEMA 23/.test(last.tag) ? "nema23" : /NEMA 17/.test(last.tag) ? "nema17" : null;
+      if (!motor) throw new Oops("I cannot repeat that step. Say the hole you want, like hole here, M4.");
+      cmd = { type: "kit", what: motor, where };
+    } else if (last.kind === "hole") {
+      cmd = {
+        type: "hole", where, dia: last.dia, depth: last.depth, cbore: !!last.cbore || undefined, csink: !!last.csink || undefined,
+        ...(last.spec ? { spec: last.spec, fit: last.fit } : {}),
+        ...(last.layout?.type === "circle" ? { circle: { n: last.layout.n, dia: last.layout.dia } } : {}),
+      };
+    } else if (last.kind === "slot") cmd = { type: "slot", where, len: last.len, wid: last.wid, ang: last.ang, depth: last.depth };
+    else if (last.kind === "pocket") cmd = { type: "pocket", where, w: last.w, h: last.h, r: last.r, depth: last.depth ?? 0 };
+    else throw new Oops("There is nothing to repeat yet. Add a hole, a slot or a pocket first.");
+    const r = await this.dispatch(cmd, ptr);
+    return { ...r, type: "repeat" };
   }
 
   private inset(dia: number, w: number, d: number): number {
@@ -1055,6 +1516,15 @@ export class Session implements SessionApi {
       const thick = at ? this.thicknessUnder(at) : Infinity;
       if (f.cbore.depth > thick - 0.5) {
         throw new Oops(`${f.spec ? `An ${f.spec}` : "That"} counterbore is ${mm(f.cbore.depth)} deep and the part is only ${mm(thick)} thick there. Make the part thicker or use a plain hole.`);
+      }
+    }
+    if (f.csink) {
+      // A countersink as deep as the part leaves a knife edge, not a seat for the screw head: the same check as a counterbore.
+      const at = f.at?.[0] ?? (f.layout ? { p: f.layout.type === "circle" && f.layout.at ? f.layout.at : f.layout.face.p, n: f.layout.face.n } : null);
+      const thick = at ? this.thicknessUnder(at) : Infinity;
+      const deep = sinkDepth(f);
+      if (deep > thick - 0.2) {
+        throw new Oops(`${f.spec ? `An ${f.spec}` : "That"} countersink is ${mm(round(deep, 0.1))} deep and the part is only ${mm(thick)} thick there. Make the part thicker, use a smaller screw, or use a plain hole.`);
       }
     }
     const res = await this.commit("hole", [...this.features, f], (steps) => {
@@ -1172,6 +1642,15 @@ export class Session implements SessionApi {
 
   private async blend(cmd: Extract<Command, { type: "fillet" | "chamfer" }>, ptr: PointerContext): Promise<ExecResult> {
     this.need();
+    if (cmd.type === "fillet" && cmd.auto) {
+      // "Round off the corners a bit": a corner fillet already there gets bigger; otherwise a size that suits the part.
+      const corner = [...this.features].reverse().find((f) => f.kind === "fillet" && f.sel.mode === "class" && f.sel.cls === "vertical") ?? [...this.features].reverse().find((f) => f.kind === "fillet");
+      if (corner) return this.edit({ type: "edit", target: { by: "step", step: this.stepNo(corner) }, dir: 1 }, ptr);
+      const g = this.need();
+      const short = Math.min(g.max[0] - g.min[0], g.max[1] - g.min[1]);
+      const r = Math.max(1, Math.min(10, round(short * 0.06, 0.5)));
+      return this.blend({ type: "fillet", r, edges: "vertical" }, ptr);
+    }
     const size = cmd.type === "fillet" ? cmd.r : cmd.d;
     if (!(size > 0)) throw new Oops("The size has to be more than zero.");
     const word = cmd.type === "fillet" ? "Fillet" : "Chamfer";
@@ -1237,6 +1716,11 @@ export class Session implements SessionApi {
     if (cmd.what === "grid") {
       const kit = findKit(cmd.kit ?? this.kit) ?? KITS[0];
       const { face, point } = this.placeFace(cmd.face, ptr);
+      // The grid fills the whole face, so a second one there has no room: say that, not that the face is small.
+      const already = this.features.find((x): x is Extract<Feature, { kind: "grid" }> => x.kind === "grid" && this.faceOfRef(x.face) === face);
+      if (already) {
+        throw new Oops(`There is already a ${already.kit} grid on that face, and it fills it. Say undo to take it off, or point at another face.`);
+      }
       const f: Feature = { id: this.id(), kind: "grid", face: this.faceRef(face, point), pitch: kit.pitch, dia: kit.dia, margin: round(kit.dia / 2 + 2, 0.1), kit: kit.name };
       return this.commit("kit", [...this.features, f], (steps) => `${kit.name} grid: ${mm(kit.pitch)} pitch, ${plural(this.statusOf(steps, f.id)?.count ?? 0, `${kit.spec} hole`)}.`);
     }
@@ -1252,34 +1736,109 @@ export class Session implements SessionApi {
 
   // ---------------------------------------------------------------- edits
 
-  private async resize(dim: BaseDim, value?: number, delta?: number): Promise<ExecResult> {
+  private async resize(dim: BaseDim, value?: number, delta?: number, dir?: 1 | -1, big?: boolean, times?: number): Promise<ExecResult> {
     const b = this.base();
     if (!b) throw new Oops(START_HINT);
     const key: Record<string, Partial<Record<BaseDim, string>>> = {
       plate: { length: "w", width: "d", thickness: "t", height: "t" },
       lbracket: { length: "a", height: "b", width: "w", thickness: "t" },
       disc: { diameter: "dia", length: "dia", width: "dia", thickness: "t", height: "t" },
+      stand: { length: "base", width: "w", height: "h", thickness: "t", angle: "ang", lip: "lip", gap: "gap" },
     };
     const k = key[b.kind][dim];
     if (!k) throw new Oops(`A ${describeFeature(b).title.toLowerCase()} has no ${dim}.`);
     const rec = b as unknown as Record<string, number>;
-    const next = value ?? rec[k] + (delta ?? 0);
-    if (!(next > 0.05)) throw new Oops(`That would make the ${dim} ${mm(next)}. It has to stay above zero.`);
+    const cur = rec[k];
+    const label = b.kind === "disc" && k === "dia" ? "diameter" : k === "t" ? "thickness" : b.kind === "stand" ? ({ base: "base depth", h: "rest height", ang: "lean", w: "width" } as Record<string, string>)[k] ?? dim : dim;
+    let next: number;
+    if (value !== undefined) next = value;
+    else if (delta !== undefined) next = cur + delta;
+    // "Make it thicker" with no number: thickness in 1 mm steps (half a mil under 1.5), lengths by about a tenth.
+    else if (times !== undefined) next = round(cur * times, 0.001);
+    // "A lot thicker": three steps at once, so it clearly differs from "a bit".
+    else if (dir) next = round(cur + dir * (big ? 3 : 1) * (k === "t" ? thickStep(cur, dir) : k === "ang" ? 5 : tidyStep(cur)), 0.001);
+    else next = cur;
+    if (big && dir && k === "t" && next <= 0.05) next = round(cur / 2, 0.1);
+    if (!(next > 0.05)) {
+      throw new Oops(dir ? `The ${label} is ${mm(cur)} already, as small as a step goes. Say a size if you want it smaller.` : `That would make the ${label} ${mm(next)}. It has to stay above zero.`);
+    }
+    if (k === "t" && next < cur) {
+      const problem = this.tooThin(cur, next);
+      if (problem) throw new Oops(problem);
+    }
     const nb = { ...b, [k]: round(next, 0.001) } as Feature;
-    const label = b.kind === "disc" && k === "dia" ? "diameter" : dim;
-    return this.commit("resize", [nb, ...this.features.slice(1)], () => `${label[0].toUpperCase()}${label.slice(1)} is now ${mm(next)}.`);
+    if (nb.kind === "stand") {
+      const problem = standProblem(nb);
+      if (problem) throw new Oops(problem);
+    }
+    // A later step that no longer fits: say it about the size, not about where to point.
+    const broke = (step: number, title: string) =>
+      `With the ${label} at ${mm(next)}, it would break step ${step}: the ${title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} would no longer fit on the ${KIND_NAME[b.kind]}. Keep the ${label} ${next < cur ? "bigger" : "smaller"} than that, or move or delete step ${step} first.`;
+    return this.commit("resize", [nb, ...this.features.slice(1)], () => `${label[0].toUpperCase()}${label.slice(1)} is now ${mm(next)}${k === "ang" ? " degrees" : ""}.`, {}, broke);
+  }
+
+  /** How much material there is under a stored anchor, on the part as it is now. */
+  private materialUnder(a: Anchor): number {
+    const face = this.faceAt(a);
+    return this.thicknessUnder({ p: face ? this.onPlane(face, a.p) : a.p, n: a.n });
+  }
+
+  /**
+   * A counterbore, countersink or blind cut that a thinner part could not hold:
+   * the sentence that says so, or null. The part goes from `from` to `to`
+   * thick; the material under every step shrinks by the same amount.
+   */
+  private tooThin(from: number, to: number): string | null {
+    if (!this.geometry) return null;
+    const drop = from - to;
+    const thing = KIND_NAME[this.base()?.kind ?? "plate"];
+    for (const f of this.features) {
+      const anchors: Anchor[] =
+        f.kind === "hole" ? (f.at ?? (f.layout ? [{ p: f.layout.type === "circle" && f.layout.at ? f.layout.at : f.layout.face.p, n: f.layout.face.n }] : []))
+        : f.kind === "slot" || f.kind === "pocket" ? [f.at]
+        : [];
+      const needs: { what: string; deep: number; floor: number }[] = [];
+      if (f.kind === "hole") {
+        if (f.cbore) needs.push({ what: "counterbore", deep: f.cbore.depth, floor: 0.5 });
+        if (f.csink) needs.push({ what: "countersink", deep: sinkDepth(f), floor: 0.2 });
+        if (f.depth !== undefined) needs.push({ what: "blind hole", deep: f.depth, floor: 0.2 });
+      } else if ((f.kind === "slot" || f.kind === "pocket") && f.depth !== undefined) needs.push({ what: f.kind, deep: f.depth, floor: 0.2 });
+      if (!anchors.length || !needs.length) continue;
+      const under = Math.min(...anchors.map((a) => this.materialUnder(a)));
+      if (!Number.isFinite(under)) continue;
+      for (const n of needs) {
+        if (n.deep <= under - drop - n.floor + 1e-9) continue;
+        const least = Math.ceil((n.deep + n.floor + drop - under + to) * 10 - 1e-6) / 10;
+        const step = this.stepNo(f);
+        return `The ${n.what} in step ${step} is ${mm(n.deep)} deep, too deep for a ${thing} ${mm(to)} thick. Keep the ${thing} at least ${mm(least)} thick, or delete step ${step} first.`;
+      }
+    }
+    return null;
   }
 
   private async edit(cmd: Extract<Command, { type: "edit" }>, ptr: PointerContext): Promise<ExecResult> {
     let targets: Feature[];
+    // The head of a hole ("make the counterbore 2 deep"): the newest hole that has one.
+    const headParam = /^(counterbore|countersink) (depth|diameter)$/.exec(cmd.param ?? "");
+    if (headParam) {
+      const want = headParam[1] === "counterbore" ? "cbore" : "csink";
+      const h = [...this.features].reverse().find((f): f is HoleFeature => f.kind === "hole" && !!f[want]);
+      if (!h) throw new Oops(`There is no ${headParam[1] === "counterbore" ? "counterbored" : "countersunk"} hole on this part.`);
+      return this.editHead(h, headParam[1] as "counterbore" | "countersink", headParam[2] as "depth" | "diameter", cmd);
+    }
     try {
       targets = this.targets(cmd.target, ptr);
     } catch (e) {
       // "Change the diameter to 50" on a disc with no holes can only mean the disc.
       const named = cmd.target.by === "kind" && cmd.target.kind === "hole" && cmd.param === "diameter" && !cmd.spec;
-      if (e instanceof Oops && named && this.base()?.kind === "disc") return this.resize("diameter", cmd.value, cmd.delta);
+      if (e instanceof Oops && named && this.base()?.kind === "disc") return this.resize("diameter", cmd.value, cmd.delta, cmd.dir, cmd.big);
+      // "Make the corner radius 10" with pockets and no fillet: the corners of the newest pocket.
+      const corner = cmd.target.by === "kind" && cmd.target.kind === "fillet" && cmd.param === "radius";
+      if (e instanceof Oops && corner && this.features.some((f) => f.kind === "pocket")) return this.edit({ ...cmd, target: { by: "kind", kind: "pocket" } }, ptr);
       throw e;
     }
+    // A new head or fit for holes: "make that hole countersunk", "make the tapped holes clearance".
+    if (cmd.fit || cmd.csink !== undefined || cmd.cbore !== undefined) return this.editHoleKind(targets.map((f) => this.sourceOf(f)), cmd);
     if (cmd.target.by === "pointer") {
       // "Make this hole M5" on a copy changes the hole the pattern copies; "change this to 6" changes the pattern.
       const noun = cmd.target.kind;
@@ -1293,10 +1852,13 @@ export class Session implements SessionApi {
     const viaCircle = cmd.target.by === "kind" && (cmd.target.kind === "cpattern" || cmd.target.kind === "pattern");
     const ids = new Set(targets.map((f) => f.id));
     let said = "";
+    const blends: string[] = [];
+    // "Bigger" or "smaller" with no number: the step is picked from the size it has now.
+    const byDir = cmd.value === undefined && cmd.delta === undefined && !cmd.spec && !!cmd.dir;
     const change = (f: Feature): Feature => {
-      const set = (cur: number, min = 0.01): number => {
-        const next = cmd.value !== undefined ? cmd.value : cur + (cmd.delta ?? 0);
-        if (!(next >= min)) throw new Oops(`${mm(next)} is too small for that.`);
+      const set = (cur: number, min = 0.01, unit?: number): number => {
+        const next = cmd.value !== undefined ? cmd.value : cmd.delta !== undefined ? cur + cmd.delta : byDir ? cur + cmd.dir! * (cmd.big ? 3 : 1) * (unit ?? tidyStep(cur)) : cur;
+        if (!(next >= min)) throw new Oops(byDir ? `It is ${mm(cur)} already, as small as a step goes. Say a size if you want it smaller.` : `${mm(next)} is too small for that.`);
         return round(next, 0.001);
       };
       const p = cmd.param;
@@ -1307,8 +1869,9 @@ export class Session implements SessionApi {
       switch (f.kind) {
         case "plate":
         case "lbracket":
+        case "stand":
         case "disc": {
-          const map: Record<string, BaseDim> = { length: "length", width: "width", height: "height", thickness: "thickness", diameter: "diameter", size: "length", depth: "width" };
+          const map: Record<string, BaseDim> = { length: "length", width: "width", height: "height", thickness: "thickness", diameter: "diameter", size: "length", depth: f.kind === "stand" ? "length" : "width", angle: "angle", lip: "lip", gap: "gap" };
           throw new ResizeInstead(map[p ?? "thickness"] ?? "thickness");
         }
         case "extrude": {
@@ -1317,8 +1880,22 @@ export class Session implements SessionApi {
           return { ...f, dist: f.dist < 0 ? -mag : mag };
         }
         case "hole": {
-          if (cmd.spec) {
-            const size = this.holeSize(cmd.spec, undefined, f.fit);
+          let spec = cmd.spec;
+          // "Make that hole bigger": the next metric size up, the same fit ("a lot bigger": two sizes).
+          // A hole made by its diameter steps by diameter, so "a bit smaller, then a bit bigger" comes back to where it was.
+          const near = !f.spec && byDir ? nextMetric(f, cmd.dir!) : null;
+          const nearBy = near ? Math.abs((holeDiameter(near, f.fit ?? "clearance") ?? Infinity) - f.dia) : Infinity;
+          if (byDir && (p === undefined || p === "diameter" || p === "size") && !(f.layout?.type === "circle" && viaCircle) && (f.spec || nearBy <= tidyStep(f.dia) + 1e-6)) {
+            spec = nextMetric(f, cmd.dir!) ?? undefined;
+            if (spec && cmd.big) spec = nextMetric({ ...f, spec }, cmd.dir!) ?? spec;
+            if (!spec) {
+              const edge = cmd.dir! > 0 ? "biggest" : "smallest";
+              throw new Oops(f.spec ? `${f.spec} is the ${edge} screw size I have. Say a diameter instead.` : `That hole is ${mm(f.dia)} across, past the ${edge} screw size I have. Say a diameter instead.`);
+            }
+          }
+          if (byDir && p === "depth" && f.depth === undefined) throw new Oops("That hole goes all the way through. Say a depth, like make it 2 deep.");
+          if (spec) {
+            const size = this.holeSize(spec, undefined, f.fit);
             said = `${ids.size > 1 ? "Holes are" : `${step} is`} now ${size.spec} ${size.fit}, ${mm(size.dia)} across.`;
             return { ...f, ...size, cbore: f.cbore ? (counterbore(size.spec!) ?? f.cbore) : undefined, csink: f.csink ? this.sink(size) : undefined };
           }
@@ -1328,14 +1905,22 @@ export class Session implements SessionApi {
             return { ...f, layout: { ...f.layout, dia: across } };
           }
           if (f.layout?.type === "circle" && p === "count") {
-            const n = Math.round(set(f.layout.n, 2));
+            const n = Math.round(set(f.layout.n, 2, 1));
             said = `${step}: now ${n} holes on the circle.`;
             return { ...f, layout: { ...f.layout, n } };
           }
           if (p === "depth") {
-            const d = set(f.depth ?? 0);
+            const d = set(f.depth ?? 0, 0.01, byDir ? thickStep(f.depth ?? 0, cmd.dir!) : undefined);
             said = `${step}: ${mm(d)} deep.`;
             return { ...f, depth: d };
+          }
+          if (p === "inset" && f.at?.length && f.layout?.type !== "corners") {
+            // Holes placed one by one: each comes in to at least this far from every outside edge; holes already far enough stay put.
+            if (cmd.value === undefined || !(cmd.value > 0)) throw new Oops("Say how far in from the edge, like 5.");
+            const inset = round(cmd.value, 0.001);
+            const at = f.at.map((a) => ({ p: this.insetPoint(a, inset), n: a.n }));
+            said = `${step}: ${ids.size > 1 || f.at.length > 1 ? "holes" : "hole"} at least ${mm(inset)} in from the edge.`;
+            return { ...f, at };
           }
           if (p === "inset" && f.layout?.type === "corners") {
             const inset = set(f.layout.inset);
@@ -1354,20 +1939,22 @@ export class Session implements SessionApi {
             return { ...f, wid: size.dia, len: Math.max(f.len, size.dia) };
           }
           const k = p === "width" ? "wid" : p === "depth" ? "depth" : p === "angle" ? "ang" : "len";
-          const val = set((f[k] as number | undefined) ?? 0, k === "ang" ? -360 : 0.01);
+          const val = set((f[k] as number | undefined) ?? 0, k === "ang" ? -360 : 0.01, k === "ang" ? 15 : k === "depth" && byDir ? thickStep(f.depth ?? 0, cmd.dir!) : undefined);
           said = `${step}: slot ${k === "wid" ? "width" : k === "ang" ? "angle" : k === "depth" ? "depth" : "length"} is now ${mm(val)}.`;
           return { ...f, [k]: val };
         }
         case "pocket": {
           const k = p === "height" || p === "length" ? "h" : p === "depth" ? "depth" : p === "radius" ? "r" : "w";
-          const val = set((f[k] as number | undefined) ?? 0, k === "r" ? 0 : 0.01);
+          if (k === "depth" && f.depth === undefined && cmd.value === undefined && ((cmd.dir ?? 0) > 0 || (cmd.delta ?? 0) > 0)) throw new Oops(`${step} already goes right through the part. It cannot get deeper.`);
+          if (k === "depth" && f.depth === undefined && cmd.value === undefined) throw new Oops(`${step} goes right through. Say a depth, like make it 2 deep.`);
+          const val = set((f[k] as number | undefined) ?? 0, k === "r" ? 0 : 0.01, k === "depth" && byDir ? thickStep(f.depth ?? 0, cmd.dir!) : undefined);
           said = `${step}: pocket ${p ?? "width"} is now ${mm(val)}.`;
           return { ...f, [k]: val };
         }
         case "pattern": {
           if (p === "count" || p === "columns" || p === "rows") {
             const k = p === "rows" ? "ny" : "nx";
-            const val = Math.round(set(f[k], 1));
+            const val = Math.round(set(f[k], 1, 1));
             const nx = k === "nx" ? val : f.nx;
             const ny = k === "ny" ? val : f.ny;
             if (nx * ny < 2) throw new Oops("A pattern needs at least two copies.");
@@ -1390,7 +1977,7 @@ export class Session implements SessionApi {
           return { ...f, dx, dy };
         }
         case "cpattern": {
-          const n = Math.round(set(f.n, 2));
+          const n = Math.round(set(f.n, 2, 1));
           if (n > CIRCLE_MAX) throw new Oops(`That is more than ${CIRCLE_MAX} copies around. Try fewer.`);
           said = `${step}: now ${n} around.`;
           return { ...f, n };
@@ -1398,11 +1985,13 @@ export class Session implements SessionApi {
         case "fillet": {
           const r = set(f.r);
           said = `${step}: fillet is now ${mm(r)}.`;
+          blends.push(mm(r));
           return { ...f, r };
         }
         case "chamfer": {
           const d = set(f.d);
           said = `${step}: chamfer is now ${mm(d)}.`;
+          blends.push(mm(d));
           return { ...f, d };
         }
         case "grid": {
@@ -1434,22 +2023,149 @@ export class Session implements SessionApi {
         }
       }
     };
-    if (cmd.value === undefined && cmd.delta === undefined && !cmd.spec) throw new Oops("Change it to what?");
+    if (cmd.value === undefined && cmd.delta === undefined && !cmd.spec && !cmd.dir) throw new Oops("Change it to what?");
     let next: Feature[];
     try {
       next = this.features.map((f) => (ids.has(f.id) ? change(f) : f));
     } catch (e) {
-      if (e instanceof ResizeInstead) return this.resize(e.dim, cmd.value, cmd.delta);
+      if (e instanceof ResizeInstead) return this.resize(e.dim, cmd.value, cmd.delta, cmd.dir, cmd.big);
       throw e;
+    }
+    // "Make the fillets bigger" changes every one: say every new size.
+    if (blends.length > 1) {
+      const word = targets.every((f) => f.kind === "fillet") ? "Fillets" : targets.every((f) => f.kind === "chamfer") ? "Chamfers" : "They";
+      const sizes = [...new Set(blends)];
+      said = `${word} are now ${sizes.length === 1 ? sizes[0] : `${sizes.slice(0, -1).join(", ")} and ${sizes.at(-1)}`}.`;
+    }
+    // A pocket made deeper than the part is a cutout: say so.
+    const pocketThrough = next.find((f): f is PocketFeature => f.kind === "pocket" && ids.has(f.id) && f.depth !== undefined && Number.isFinite(this.materialUnder(f.at)) && f.depth >= this.materialUnder(f.at) - 0.01);
+    if (pocketThrough) {
+      const thick = this.materialUnder(pocketThrough.at);
+      next = next.map((f) => (f.id === pocketThrough.id ? { ...pocketThrough, depth: undefined } : f));
+      said = `That cuts right through the ${mm(thick)} thick part: step ${this.stepNo(pocketThrough)} is now a ${mm(pocketThrough.w)} by ${mm(pocketThrough.h)} cutout.`;
     }
     return this.commit("edit", next, () => said);
   }
 
+  /** Where a hole sits, for measuring the material under it. */
+  private holeAnchor(h: HoleFeature): Anchor | null {
+    return h.at?.[0] ?? (h.layout ? { p: h.layout.type === "circle" && h.layout.at ? h.layout.at : h.layout.face.p, n: h.layout.face.n } : null);
+  }
+
+  /** A counterbore or countersink too deep for the part under it: the sentence that says so, or null. */
+  private headProblem(h: HoleFeature): string | null {
+    const at = this.holeAnchor(h);
+    const thick = at ? this.materialUnder(at) : Infinity;
+    if (!Number.isFinite(thick)) return null;
+    if (h.cbore && h.cbore.depth > thick - 0.5) return `A counterbore ${mm(h.cbore.depth)} deep does not fit: the part is only ${mm(thick)} thick there. Keep it under ${mm(round(thick - 0.5, 0.1))} deep.`;
+    const deep = sinkDepth(h);
+    if (h.csink && deep > thick - 0.2) return `That countersink is ${mm(round(deep, 0.1))} deep and the part is only ${mm(thick)} thick there. Make the part thicker or use a smaller screw.`;
+    return null;
+  }
+
+  /** "Make the counterbore 2 deep", "make the countersink 12 across": the head of one hole. */
+  private async editHead(h: HoleFeature, head: "counterbore" | "countersink", what: "depth" | "diameter", cmd: Extract<Command, { type: "edit" }>): Promise<ExecResult> {
+    const step = this.stepNo(h);
+    const half = Math.tan((((h.csink?.angle ?? 90) || 90) * Math.PI) / 360);
+    const cur = head === "counterbore" ? (what === "depth" ? h.cbore!.depth : h.cbore!.dia) : what === "depth" ? sinkDepth(h) : h.csink!.dia;
+    const stepBy = what === "depth" ? thickStep(cur, (cmd.dir ?? 1) as 1 | -1) : tidyStep(cur);
+    const next = round(cmd.value ?? (cmd.delta !== undefined ? cur + cmd.delta : cmd.dir ? cur + cmd.dir * (cmd.big ? 3 : 1) * stepBy : cur), 0.01);
+    if (!(next > 0)) throw new Oops(`The ${head} has to stay more than zero ${what === "depth" ? "deep" : "across"}.`);
+    let nf: HoleFeature;
+    let said: string;
+    if (head === "counterbore") {
+      const cb = { ...h.cbore!, ...(what === "depth" ? { depth: next } : { dia: next }) };
+      if (cb.dia <= h.dia + 0.2) throw new Oops(`A counterbore has to be wider than its ${mm(h.dia)} hole.`);
+      nf = { ...h, cbore: cb };
+      said = `Step ${step}: the counterbore is now ${mm(cb.dia)} across and ${mm(cb.depth)} deep.`;
+    } else {
+      const dia = round(what === "diameter" ? next : h.dia + 2 * next * half, 0.01);
+      if (dia <= h.dia + 0.2) throw new Oops(`A countersink has to be wider than its ${mm(h.dia)} hole.`);
+      nf = { ...h, csink: { ...h.csink!, dia } };
+      said = `Step ${step}: the countersink is now ${mm(dia)} across and ${mm(round(sinkDepth(nf), 0.1))} deep.`;
+    }
+    const problem = this.headProblem(nf);
+    if (problem) throw new Oops(problem);
+    return this.commit("edit", this.features.map((f) => (f.id === h.id ? nf : f)), () => said);
+  }
+
+  /** "Make that hole countersunk", "make the tapped holes clearance": the same holes with a new head or fit. */
+  private async editHoleKind(targets: Feature[], cmd: Extract<Command, { type: "edit" }>): Promise<ExecResult> {
+    const holes = targets.filter((f): f is HoleFeature => f.kind === "hole" && !f.tag);
+    if (!holes.length) throw new Oops('That is not a hole. Point at a hole, or say "make the holes tapped".');
+    const ids = new Set(holes.map((h) => h.id));
+    const fitWord = (f?: string) => (f === "tap" ? "tapped" : f === "close" ? "close fit" : "clearance");
+    const who = (h: HoleFeature) => (ids.size > 1 ? `The ${plural(ids.size, "hole")} are` : `Step ${this.stepNo(h)} is`);
+    let said = "";
+    const next = this.features.map((f) => {
+      if (!ids.has(f.id)) return f;
+      const h = f as HoleFeature;
+      let out: HoleFeature;
+      if (cmd.fit) {
+        if (!h.spec) throw new Oops(`Step ${this.stepNo(h)} is a plain ${mm(h.dia)} hole with no screw size. Say make it M4 ${fitWord(cmd.fit)}.`);
+        const size = this.holeSize(h.spec, undefined, cmd.fit);
+        // A tapped hole takes the screw's thread, so it has no head to sink.
+        out = { ...h, ...size, cbore: cmd.fit === "tap" ? undefined : h.cbore, csink: cmd.fit === "tap" ? undefined : h.csink ? this.sink(size) : undefined };
+        said = `${who(h)} now ${size.spec} ${fitWord(size.fit)}, ${mm(size.dia)} across.`;
+      } else if (cmd.csink) {
+        const base = h.fit === "tap" && h.spec ? this.holeSize(h.spec, undefined, "clearance") : { dia: h.dia, spec: h.spec, fit: h.fit };
+        out = { ...h, ...base, cbore: undefined, csink: this.sink(base) };
+        said = `${who(h)} now countersunk, ${mm(out.csink!.dia)} across at the top.`;
+      } else if (cmd.cbore) {
+        const base = h.fit === "tap" && h.spec ? this.holeSize(h.spec, undefined, "clearance") : { dia: h.dia, spec: h.spec, fit: h.fit };
+        const cb = (base.spec ? counterbore(base.spec) : null) ?? { dia: round(base.dia * 1.8, 0.1), depth: round(base.dia, 0.1) };
+        out = { ...h, ...base, csink: undefined, cbore: cb };
+        said = `${who(h)} now counterbored, ${mm(cb.dia)} across and ${mm(cb.depth)} deep.`;
+      } else {
+        out = { ...h, cbore: undefined, csink: undefined };
+        said = `${who(h)} now a plain ${holeLabel(out)} hole.`;
+      }
+      const problem = this.headProblem(out);
+      if (problem) throw new Oops(problem);
+      return out;
+    });
+    return this.commit("edit", next, () => said);
+  }
+
+  /**
+   * A hole's anchor brought at least `inset` in from the outside of the part, across the face it
+   * is on (the two axes its normal does not run along). Where a bracket's legs meet there is a
+   * wall, not an edge, so that side is left alone. Already far enough: unchanged.
+   */
+  private insetPoint(a: Anchor, inset: number): Vec3 {
+    const g = this.need();
+    const axis = [0, 1, 2].reduce((best, k) => (Math.abs(a.n[k]) > Math.abs(a.n[best]) ? k : best), 0);
+    const bracket = this.base()?.kind === "lbracket";
+    const p: Vec3 = [...a.p] as Vec3;
+    for (const k of [0, 1, 2]) {
+      if (k === axis) continue;
+      const innerWall = bracket && ((axis === 2 && k === 0) || (axis === 0 && k === 2));
+      const lo = innerWall ? -Infinity : g.min[k] + inset;
+      const hi = g.max[k] - inset;
+      p[k] = lo > hi ? (g.min[k] + g.max[k]) / 2 : Math.min(Math.max(p[k], lo), hi);
+    }
+    return p;
+  }
+
   private async move(cmd: Extract<Command, { type: "move" }>, ptr: PointerContext): Promise<ExecResult> {
     // Moving a copy moves the original, and the pattern follows.
-    const f = this.targets(cmd.target, ptr).map((x) => this.sourceOf(x)).find((x) => CUTTABLE.includes(x.kind)) ?? [...this.features].reverse().find((x) => CUTTABLE.includes(x.kind));
+    const cuttable = (x: Feature): x is HoleFeature | SlotFeature | PocketFeature => CUTTABLE.includes(x.kind);
+    const f = this.targets(cmd.target, ptr).map((x) => this.sourceOf(x)).find(cuttable) ?? [...this.features].reverse().find(cuttable);
     if (!f) throw new Oops("There is no hole, slot or pocket to move.");
+    // "Move that hole here": to the spot under the mouse, on the face it is on now.
+    let to: Anchor | null = null;
+    if (cmd.to) {
+      const name = f.kind === "hole" ? "hole" : f.kind;
+      const size = f.kind === "hole" ? (f.cbore?.dia ?? f.csink?.dia ?? f.dia) : f.kind === "slot" ? f.wid : Math.min(f.w, f.h);
+      to = this.anchor(cmd.to, ptr, `move the ${name}`, undefined, size).anchor;
+    }
+    const from = f.kind === "hole" ? (f.at?.[0]?.p ?? (f.layout?.type === "circle" ? f.layout.at : undefined)) : f.at.p;
     const shift = (a: Anchor): Anchor => {
+      if (to) {
+        // Every hole of the step moves by the same amount, and onto the new face.
+        const base = from ?? a.p;
+        return { p: add(to.p, sub(a.p, base)), n: to.n };
+      }
       const { u, v } = faceAxes(a.n);
       const d = cmd.dir === "left" ? mul(u, -cmd.dist) : cmd.dir === "right" ? mul(u, cmd.dist) : cmd.dir === "up" ? mul(v, cmd.dist) : mul(v, -cmd.dist);
       return { p: add(a.p, d), n: a.n };
@@ -1465,7 +2181,8 @@ export class Session implements SessionApi {
       else moved = { ...f, at: f.at.map(shift) };
     } else if (f.kind === "slot" || f.kind === "pocket") moved = { ...f, at: shift(f.at) };
     else throw new Oops("That step cannot be moved.");
-    return this.commit("move", this.features.map((x) => (x.id === f.id ? moved : x)), () => `Moved ${mm(cmd.dist)} ${cmd.dir}.`);
+    const place = to ? (Math.abs(to.n[2]) > 0.9 ? `to X ${mm(to.p[0])}, Y ${mm(to.p[1])}` : "to where you pointed") : "";
+    return this.commit("move", this.features.map((x) => (x.id === f.id ? moved : x)), () => (to ? `Moved the ${f.kind === "hole" ? "hole" : f.kind} ${place}.` : `Moved ${mm(cmd.dist)} ${cmd.dir}.`));
   }
 
   /**
@@ -1513,7 +2230,11 @@ export class Session implements SessionApi {
     }
     const res = await this.kernel.build(features);
     this.adopt(features, res.steps, res.geometry, res.ms);
-    return { ok: true, type: "undo", say: done === 1 ? "Undone." : `Undid ${done} steps.`, changed: true };
+    const said = done === 1 ? "Undone." : `Undid ${done} steps.`;
+    // Undoing the start of a new part leaves it empty: say where the others are.
+    const other = this.open > 0 ? this.open : 2;
+    const hint = !features.length && this.shelf.length > 1 ? ` This part is empty now. Your other parts are kept: say open part ${other}.` : "";
+    return { ok: true, type: "undo", say: said + hint, changed: true };
   }
 
   private async redo(n: number): Promise<ExecResult> {
@@ -1548,13 +2269,78 @@ export class Session implements SessionApi {
     return n;
   }
 
+  /** How many of one kind of step the part has, copies made by patterns included. */
+  private countOf(kind: FeatureKind): number {
+    let n = 0;
+    const counts = new Map<string, number>();
+    this.features.forEach((f, i) => {
+      const c = this.steps[i]?.count ?? 1;
+      if (f.kind === kind) {
+        counts.set(f.id, c || 1);
+        n += c || 1;
+      } else if (f.kind === "pattern" && counts.has(f.src)) n += (f.nx * f.ny - 1) * counts.get(f.src)!;
+      else if (f.kind === "cpattern" && counts.has(f.src)) n += (f.n - 1) * counts.get(f.src)!;
+    });
+    return n;
+  }
+
+  /** The narrow questions: what it is made of, which kit, the steps, one step, how many of a kind, the hole meant. */
+  private inspectAbout(cmd: Extract<Command, { type: "inspect" }>): ExecResult {
+    const base = { ok: true, type: "inspect" as const, changed: false };
+    const mat = findMaterial(this.material) ?? MATERIALS[0];
+    switch (cmd.about) {
+      case "material": {
+        const grams = this.geometry ? ` It weighs ${massText((this.geometry.volume / 1000) * mat.density)}.` : "";
+        return { ...base, say: `It is set to ${mat.name}.${grams} Say make it PLA to change it.`, data: { material: mat.key } };
+      }
+      case "kit": {
+        const k = findKit(this.kit) ?? KITS[0];
+        return { ...base, say: `The kit is ${k.name}: ${mm(k.pitch)} mm grid, ${k.spec} holes.`, data: { kit: k.key } };
+      }
+      case "steps": {
+        if (!this.features.length) return { ...base, say: "Nothing yet. Say start a plate, 96 by 64, 3 thick, to begin.", data: { steps: 0 } };
+        const names = this.features.map((f, i) => `${i + 1}, ${describeFeature(f, this.steps[i]).title}`);
+        const shown = names.slice(0, 8);
+        const more = names.length - shown.length;
+        return {
+          ...base,
+          say: `${plural(names.length, "step")}: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`,
+          data: { steps: names.length },
+          card: [header(plural(names.length, "step"), "list"), { type: "list", rows: this.features.slice(0, 6).map((f, i) => { const d = describeFeature(f, this.steps[i]); return { title: cap(`${i + 1}. ${d.title}`, 60), subtitle: cap(d.detail, 72) }; }) }],
+        };
+      }
+      case "step": {
+        const n = cmd.step ?? 0;
+        if (!this.features.length) throw new Oops(START_HINT);
+        if (!(Number.isInteger(n) && n >= 1 && n <= this.features.length)) throw new Oops(`There ${this.features.length === 1 ? "is only 1 step" : `are ${this.features.length} steps`}. Ask about step 1${this.features.length > 1 ? ` to ${this.features.length}` : ""}.`);
+        const d = describeFeature(this.features[n - 1], this.steps[n - 1]);
+        return { ...base, say: `Step ${n} is ${d.title}${d.detail ? `: ${d.detail}` : ""}.`, data: { step: n } };
+      }
+      case "count": {
+        const kind = cmd.kind ?? "hole";
+        const n = this.countOf(kind);
+        const name = KIND_NAME[kind];
+        return { ...base, say: n ? `${plural(n, name)}.` : `No ${name}s yet.`, data: { [kind]: n } };
+      }
+      case "hole": {
+        const h = [...this.features].reverse().find((f): f is HoleFeature => f.kind === "hole");
+        if (!h) throw new Oops("There are no holes yet.");
+        return { ...base, say: `Step ${this.stepNo(h)} is ${h.tag ? `the ${h.tag}, ` : ""}${holeLabel(h)}, ${mm(h.dia)} across${h.depth !== undefined ? `, ${mm(h.depth)} deep` : ", through"}${h.cbore ? `, with a ${mm(h.cbore.dia)} counterbore ${mm(h.cbore.depth)} deep` : ""}${h.csink ? `, with a ${mm(h.csink.dia)} countersink` : ""}.`, data: { dia: h.dia, spec: h.spec ?? null } };
+      }
+      default:
+        throw new Oops("Ask me how big it is, how much it weighs, or what the steps are.");
+    }
+  }
+
   private async inspect(cmd: Extract<Command, { type: "inspect" }>): Promise<ExecResult> {
+    if (cmd.about) return this.inspectAbout(cmd);
     const g = this.need();
     const size: Vec3 = [g.max[0] - g.min[0], g.max[1] - g.min[1], g.max[2] - g.min[2]];
     const sizeText = `${mm(size[0])} × ${mm(size[1])} × ${mm(size[2])} mm`;
     const asked = cmd.material ? findMaterial(cmd.material) : null;
     if (asked && asked.key !== this.material) {
       this.material = asked.key;
+      this.recheck();
       this.onChange?.();
     }
     const mat = findMaterial(this.material) ?? MATERIALS[0];
@@ -1587,6 +2373,17 @@ export class Session implements SessionApi {
           data: { size },
           card: [header("Size", "chart"), { type: "stats", items: [{ label: "Length", value: `${mm(size[0])} mm` }, { label: "Width", value: `${mm(size[1])} mm` }, { label: "Height", value: `${mm(size[2])} mm` }] }],
         };
+      case "parameters": {
+        const all = this.params();
+        const unit = (p: ParamView) => (p.unit === "mm" ? " mm" : p.unit === "deg" ? "°" : "");
+        const first = all.slice(0, 6).map((p) => `${p.name.replace(/_/g, " ")} ${mm(p.value)}`);
+        return {
+          ...base,
+          say: `${plural(all.length, "parameter")}: ${first.join(", ")}${all.length > first.length ? `, and ${all.length - first.length} more` : ""}.`,
+          data: { parameters: all.map((p) => ({ name: p.name, value: p.value, unit: p.unit, step: p.step, min: p.min, max: p.max })) },
+          card: [header("Parameters", "list"), { type: "keyValue", pairs: all.slice(0, 8).map((p) => [cap(p.label, 28), `${mm(p.value)}${unit(p)}`]) }],
+        };
+      }
       case "holes": {
         const n = this.holeCount();
         return { ...base, say: n ? `${plural(n, "hole")}.` : "No holes yet.", data: { holes: n }, card: [header("Holes", "list"), { type: "stats", items: [{ label: "Holes", value: String(n) }] }] };
@@ -1673,6 +2470,49 @@ export class Session implements SessionApi {
   }
 }
 
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** "Lengthen the base to 115" said as done: "Lengthened the base to 115". */
+function fixed(label: string): string {
+  return label
+    .replace(/^Lengthen\b/, "Lengthened").replace(/^Thicken\b/, "Thickened").replace(/^Move\b/, "Moved").replace(/^Open\b/, "Opened")
+    .replace(/^Widen\b/, "Widened").replace(/^Round\b/, "Rounded").replace(/^Make\b/, "Made").replace(/^Switch\b/, "Switched")
+    .replace(/^Shift\b/, "Shifted").replace(/^Add\b/, "Added");
+}
+
+/** One part on the shelf: its steps and its own history. */
+interface Shelved {
+  features: Feature[];
+  undo: Feature[][];
+  redo: Feature[][];
+}
+
+/** Parts the shelf keeps. Each one is a few kilobytes; more than this is no longer a shelf anyone can talk through. */
+export const SHELF_MAX = 12;
+
+/** A shelf entry's name as the shell shows it: "Plate, 96 by 64, 3 thick". */
+function shelfName(features: Feature[]): string {
+  const w = partWords(features);
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** How deep a countersink cone goes below the surface. */
+function sinkDepth(f: HoleFeature): number {
+  return f.csink ? (f.csink.dia - f.dia) / 2 / Math.tan(((f.csink.angle || 90) * Math.PI) / 360) : 0;
+}
+
+/** A tidy step of about a tenth of a size: 96 steps by 10, 64 by 5, 4 by 0.5. */
+export function tidyStep(cur: number): number {
+  const want = Math.abs(cur) * 0.1;
+  if (!(want > 0)) return 1;
+  const tidy = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+  return tidy.reduce((b, x) => (Math.abs(Math.log(x / want)) < Math.abs(Math.log(b / want)) ? x : b));
+}
+
+/** A thickness or depth step: 1 mm, or half a mil near the thin end. */
+export function thickStep(cur: number, dir: 1 | -1): number {
+  return dir > 0 ? (cur < 1 ? 0.5 : 1) : cur > 1.5 ? 1 : 0.5;
+}
+
 const TOO_BIG = 5000;
 /** Copies a pattern may make: more than this takes the kernel well over the time a spoken command may take. */
 const PATTERN_MAX = 400;
@@ -1726,7 +2566,7 @@ function checkNumbers(cmd: Command): void {
       positive(cmd.dy, "spacing");
       return;
     case "move":
-      positive(cmd.dist, "distance");
+      if (!cmd.to) positive(cmd.dist, "distance");
       return;
     case "rotate":
       if (!cmd.deg) throw new Oops("By how many degrees? Say something like rotate it 90.");
@@ -1744,6 +2584,9 @@ function checkNumbers(cmd: Command): void {
       return;
     case "inspect":
       for (const b of cmd.bed ?? []) positive(b, "bed size");
+      return;
+    case "part":
+      if (cmd.n !== undefined && !(Number.isInteger(cmd.n) && cmd.n >= 1)) throw new Oops("Say a part number, like open part 1.");
       return;
     default:
       return;

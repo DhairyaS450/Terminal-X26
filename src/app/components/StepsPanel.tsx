@@ -8,6 +8,7 @@ import { wordsToDigits } from "../../core/numbers";
 import { act } from "../boot";
 import { getViewport, session } from "../runtime";
 import { runInCommandBar } from "./CommandBar";
+import { DesignPanel } from "./DesignPanel";
 import type { IconName } from "../icons";
 import { Icon, isIconName } from "../icons";
 import { FIRST_SENTENCE } from "../phrases";
@@ -15,7 +16,7 @@ import type { StepView } from "../store";
 import { useApp } from "../store";
 
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
-const BASE_KINDS: ReadonlySet<FeatureKind> = new Set(["plate", "lbracket", "disc"]);
+const BASE_KINDS: ReadonlySet<FeatureKind> = new Set(["plate", "lbracket", "disc", "stand"]);
 
 interface Rule {
   re: RegExp;
@@ -39,6 +40,7 @@ const DETAIL_RULES: Partial<Record<FeatureKind, Rule[]>> = {
   plate: [rule(`^${NUM} × ${NUM} × ${NUM}$`, "length", "width", "thickness")],
   lbracket: [rule(`^${NUM} × ${NUM}, ${NUM} wide, ${NUM} thick$`, "length", "height", "width", "thickness")],
   disc: [rule(`^Ø${NUM} × ${NUM}$`, "diameter", "thickness")],
+  stand: [rule(`^${NUM} deep, ${NUM} wide, ${NUM} tall at ${NUM}°, ${NUM} thick$`, "length", "width", "height", "angle", "thickness")],
   extrude: [rule(`^${NUM} up from face$`, "distance"), rule(`^${NUM} deep$`, "depth")],
   hole: [rule(`Ø${NUM}`, "diameter"), rule(`${NUM} deep`, "depth"), rule(`, ${NUM} in$`, "inset")],
   slot: [rule(`^${NUM} × ${NUM}`, "length", "width"), rule(`at ${NUM}°`, "angle"), rule(`${NUM} deep`, "depth")],
@@ -250,7 +252,7 @@ function StepRow({ step, isNew, isBase, queued }: { step: StepView; isNew: boole
       onPointerLeave={() => showStepFaces(-1)}
       className="step"
       data-testid="step" data-kind={step.kind} data-new={isNew} data-ok={step.ok} data-base={isBase}>
-      <span className="step-n">{step.n}</span>
+      <span className="step-n">{String(step.n).padStart(2, "0")}</span>
       <span className="step-icon">
         <Icon name={icon} />
       </span>
@@ -317,6 +319,84 @@ function useStaggeredReveal(steps: StepView[], restoring: boolean): { shown: (id
   return { shown: (id) => (map.get(id) ?? 0) <= now, queued: (id) => (map.get(id) ?? 0) > 0 };
 }
 
+/** How long the strip stays lit after a part was put on the shelf. */
+const SHELF_LIT_MS = 2200;
+
+/** "Plate, 96 by 64, 3 thick" as the strip shows it: "Plate 96 × 64 × 3", so the numbers fit. */
+function shortName(name: string): string {
+  return name
+    .replace(/,? (\d+(?:\.\d+)?) thick\b/g, " × $1")
+    .replace(/ by /g, " × ")
+    .replace(/,? (\d+(?:\.\d+)?) wide\b/g, " × $1")
+    .replace(/,? (\d+(?:\.\d+)?) across\b/g, " Ø$1")
+    .replace(/,/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The kind of part ("Plate") and its size ("96 × 64 × 3"), for the two lines of a strip entry. */
+function splitName(name: string): { kind: string; dims: string } {
+  const short = shortName(name);
+  const at = short.search(/\s(?=[Ø\d])/);
+  return at < 0 ? { kind: short, dims: "" } : { kind: short.slice(0, at), dims: short.slice(at + 1) };
+}
+
+/**
+ * The parts shelf: every part made this visit, the open one marked. Only shown
+ * once there are two, so a new part visibly kept the old one.
+ */
+function PartsStrip() {
+  const shelf = useApp((s) => s.shelf);
+  const grew = useApp((s) => s.shelfGrew);
+  const [lit, setLit] = useState(false);
+  const openRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!grew) return;
+    setLit(true);
+    const t = window.setTimeout(() => setLit(false), SHELF_LIT_MS);
+    return () => window.clearTimeout(t);
+  }, [grew]);
+  useEffect(() => {
+    openRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [shelf.index, shelf.items.length]);
+  if (shelf.items.length < 2) return null;
+  return (
+    <nav className="parts-strip" aria-label="Parts" data-testid="parts-strip" data-lit={lit}>
+      <span className="parts-label">Parts</span>
+      <ol className="parts-list">
+        {shelf.items.map((item, i) => {
+          const open = i === shelf.index;
+          return (
+            <li key={`${i}-${item.name}`}>
+              <button
+                type="button"
+                ref={open ? openRef : undefined}
+                className="part-tab"
+                data-testid="part-tab"
+                data-open={open}
+                aria-current={open ? "true" : undefined}
+                title={open ? `Part ${i + 1}, ${item.name}, is open` : `Open part ${i + 1}, ${item.name}`}
+                onClick={() => {
+                  if (!open) act({ type: "part", op: "open", n: i + 1 });
+                }}
+              >
+                <span className="part-n">{i + 1}</span>
+                <span className="shelf-line">
+                  <span className="shelf-name">{splitName(item.name).kind}</span>
+                  <span className="part-steps">
+                    {item.steps} step{item.steps === 1 ? "" : "s"}
+                  </span>
+                </span>
+                <span className="shelf-dims">{splitName(item.name).dims}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
 export function StepsPanel() {
   const steps = useApp((s) => s.part.steps);
   const newest = useApp((s) => s.newestStep);
@@ -326,16 +406,27 @@ export function StepsPanel() {
 
   return (
     <aside className="steps" aria-label="Steps">
+      <PartsStrip />
       <header className="steps-head">
         <h2>Steps</h2>
         {visible.length > 0 && <span className="count">{visible.length}</span>}
       </header>
       {steps.length ? (
-        <ol className="steps-list">
-          {visible.map((step) => (
-            <StepRow key={step.id} step={step} isNew={step.id === newest} isBase={step.n === 1} queued={queued(step.id)} />
-          ))}
-        </ol>
+        <>
+          <ol className="steps-list">
+            {visible.map((step) => (
+              <StepRow key={step.id} step={step} isNew={step.id === newest} isBase={step.n === 1} queued={queued(step.id)} />
+            ))}
+          </ol>
+          <p className="steps-foot">
+            <span className="steps-foot-icon" aria-hidden="true">
+              <Icon name="pointer" size={14} />
+            </span>
+            <span>
+              Click any number to change it. Or point and say <b>make this hole M5</b>.
+            </span>
+          </p>
+        </>
       ) : (
         <div className="steps-empty">
           {restoring ? (
@@ -350,6 +441,7 @@ export function StepsPanel() {
           )}
         </div>
       )}
+      <DesignPanel />
     </aside>
   );
 }

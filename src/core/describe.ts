@@ -6,6 +6,9 @@ import type { EdgeSel, Feature, HoleFeature, StepStatus } from "./types";
 
 export const mm = (n: number) => num(n, 2);
 
+/** A stand this wide or wider is for a tablet; narrower, a phone. */
+export const TABLET_WIDTH = 140;
+
 export function edgeSelLabel(sel: EdgeSel, count?: number): string {
   if (sel.mode === "class") {
     const label = { all: "all edges", vertical: "corners", top: "top edges", bottom: "bottom edges", holes: "hole edges", outline: "outer edges" }[sel.cls];
@@ -36,6 +39,8 @@ export function describeFeature(f: Feature, status?: StepStatus): StepText {
       return { title: "L-bracket", detail: `${mm(f.a)} × ${mm(f.b)}, ${mm(f.w)} wide, ${mm(f.t)} thick`, icon: "bracket" };
     case "disc":
       return { title: "Disc", detail: `Ø${mm(f.dia)} × ${mm(f.t)}`, icon: "disc" };
+    case "stand":
+      return { title: f.w >= TABLET_WIDTH ? "Tablet stand" : "Phone stand", detail: `${mm(f.base)} deep, ${mm(f.w)} wide, ${mm(f.h)} tall at ${mm(f.ang)}°, ${mm(f.t)} thick`, icon: "bracket" };
     case "extrude":
       return f.dist >= 0
         ? { title: "Extrude", detail: `${mm(f.dist)} out from the face`, icon: "extrude" }
@@ -79,6 +84,18 @@ export function partName(features: Feature[]): string {
   if (b.kind === "plate") return `plate-${mm(b.w)}x${mm(b.d)}x${mm(b.t)}`;
   if (b.kind === "lbracket") return `l-bracket-${mm(b.a)}x${mm(b.b)}x${mm(b.w)}`;
   if (b.kind === "disc") return `disc-${mm(b.dia)}x${mm(b.t)}`;
+  if (b.kind === "stand") return `${b.w >= TABLET_WIDTH ? "tablet" : "phone"}-stand-${mm(b.base)}x${mm(b.w)}x${mm(b.h)}`;
+  return "part";
+}
+
+/** A part in plain spoken words, for the parts shelf: "plate, 96 by 64, 3 thick". */
+export function partWords(features: Feature[]): string {
+  const b = features[0];
+  if (!b) return "empty part";
+  if (b.kind === "plate") return `plate, ${mm(b.w)} by ${mm(b.d)}, ${mm(b.t)} thick`;
+  if (b.kind === "lbracket") return `L-bracket, ${mm(b.a)} by ${mm(b.b)}, ${mm(b.w)} wide, ${mm(b.t)} thick`;
+  if (b.kind === "disc") return `disc, ${mm(b.dia)} across, ${mm(b.t)} thick`;
+  if (b.kind === "stand") return `${b.w >= TABLET_WIDTH ? "tablet" : "phone"} stand, ${mm(b.base)} deep, ${mm(b.w)} wide, leaning at ${mm(b.ang)} degrees`;
   return "part";
 }
 

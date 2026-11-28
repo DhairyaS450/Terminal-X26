@@ -1,11 +1,15 @@
-// Top bar: what the part is, undo and redo, material and kit, the VoiceOS
-// link, the last round trip, settings and help.
+// Top bar: what the part is, undo and redo, the hardware linter's process
+// switch and verdict, the demo part, the VoiceOS link, the last round trip,
+// settings (material and kit live there) and help.
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { massText, mm } from "../../core/describe";
+import { fromProcess, LINT_PROFILES } from "../../core/linter";
 import { KITS, MATERIALS } from "../../core/standards";
+import type { Process } from "../../core/types";
 import { act, applyPrefs } from "../boot";
+import { loadDemoPart } from "../demo";
 import { Icon, Mark } from "../icons";
 import { AiSummary } from "./AiSettings";
 import { toggleRace } from "../race";
@@ -81,7 +85,8 @@ export function Picker({ label, value, options, onPick, align = "left" }: { labe
 }
 
 const MATERIAL_OPTIONS: Option[] = MATERIALS.map((m) => ({ key: m.key, label: m.name, hint: `${m.density.toFixed(2)} g/cm³` }));
-const KIT_OPTIONS: Option[] = KITS.map((k) => ({ key: k.key, label: k.name, hint: `${k.pitch} mm · ${k.spec}` }));
+/** The order of the process control and of Alt+1/2/3. */
+const LINT_ORDER: Process[] = ["fdm", "laser", "cnc"];
 
 function Segmented<T extends string>({ value, options, onPick, label }: { value: T; options: { key: T; label: ReactNode }[]; onPick: (key: T) => void; label: string }) {
   return (
@@ -117,7 +122,7 @@ function Settings() {
         data-testid="settings-button"
         onClick={() => useApp.setState({ settingsOpen: !open, cheatOpen: false })}
       >
-        <Icon name="settings" />
+        <Icon name="settings" size={18} />
       </button>
       {open && (
         <div className="popover settings" role="dialog" aria-label="Settings" data-testid="settings">
@@ -192,6 +197,47 @@ function Settings() {
   );
 }
 
+/** 3D Print | Laser Cut | CNC: the process the hardware linter checks against. Alt+1, 2, 3. */
+function ProcessSwitch() {
+  const process = useApp((s) => s.part.process);
+  const hasPart = useApp((s) => s.part.hasPart);
+  return (
+    <div className="process-switch" role="radiogroup" aria-label="Manufacturing process" data-testid="process-switch">
+      {LINT_ORDER.map((key, i) => {
+        const on = key === process && hasPart;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            data-active={on}
+            data-testid={`process-${key}`}
+            title={`Lint for ${LINT_PROFILES[fromProcess(key)].name} (Alt+${i + 1})`}
+            onClick={() => (hasPart ? key !== process && act({ type: "process", process: key }) : void loadDemoPart(key))}
+          >
+            {LINT_PROFILES[fromProcess(key)].label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Red "2 issues" or green "Manufacturable ✓": the linter's verdict at a glance. */
+function LintPill() {
+  const hasPart = useApp((s) => s.part.hasPart);
+  const issues = useApp((s) => s.part.issues);
+  const real = issues.filter((i) => i.severity !== "info").length;
+  const state = !hasPart ? "none" : real ? "bad" : "ok";
+  return (
+    <span className="lint-pill" data-state={state} data-testid="lint-pill" title="What the hardware linter finds for the chosen process">
+      <i />
+      {!hasPart ? "No part" : real ? `${real} issue${real === 1 ? "" : "s"}` : "Manufacturable ✓"}
+    </span>
+  );
+}
+
 export function TopBar() {
   const part = useApp((s) => s.part);
   const lastMs = useApp((s) => s.lastMs);
@@ -223,17 +269,22 @@ export function TopBar() {
 
       <div className="history">
         <button type="button" className="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!part.canUndo} onClick={() => act({ type: "undo" })}>
-          <Icon name="undo" />
+          <Icon name="undo" size={18} />
         </button>
         <button type="button" className="icon-button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!part.canRedo} onClick={() => act({ type: "redo" })}>
-          <Icon name="redo" />
+          <Icon name="redo" size={18} />
         </button>
       </div>
 
       <div className="topbar-space" />
 
-      <Picker label="Material" value={part.material} options={MATERIAL_OPTIONS} onPick={(key) => act({ type: "material", material: key })} align="right" />
-      <Picker label="Kit" value={part.kit} options={KIT_OPTIONS} onPick={(key) => act({ type: "kitset", kit: key })} align="right" />
+      <ProcessSwitch />
+      <LintPill />
+      <button type="button" className="demo-button" data-testid="load-demo" title="Load a 60 × 40 bracket with real flaws for every process (Alt+0)" onClick={() => void loadDemoPart()}>
+        Load demo part
+      </button>
+
+      <div className="topbar-space" />
 
       <span className="latency" title="Time from hearing the command to the rebuilt part" data-testid="latency">
         {kernel === "loading" ? (
@@ -260,7 +311,8 @@ export function TopBar() {
         data-testid="help-button"
         onClick={() => useApp.setState({ cheatOpen: !cheatOpen, settingsOpen: false })}
       >
-        ?
+        <Icon name="say" size={18} />
+        <span className="help-label">Things to say</span>
       </button>
     </header>
   );

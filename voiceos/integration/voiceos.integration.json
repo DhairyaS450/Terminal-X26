@@ -103,18 +103,23 @@
     {
       "name": "create_part",
       "title": "New part",
-      "description": "Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like \"start a plate 96 by 64, 3 thick\", \"make me an L-bracket with four M4 holes\", \"new disc 60 across, 4 thick\" or \"begin a new part\". All lengths are millimetres: convert inches and centimetres before calling.",
+      "description": "Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like \"start a plate 96 by 64, 3 thick\", \"make me an L-bracket with four M4 holes\", \"new disc 60 across, 4 thick\" or \"begin a new part\". A part already open is kept on the parts shelf, never thrown away. All lengths are millimetres: convert inches and centimetres before calling.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "shape": {
             "type": "string",
-            "description": "The base shape: \"plate\" (flat rectangle), \"l_bracket\" (two legs at a right angle) or \"disc\" (round plate).",
+            "description": "The base shape: \"plate\" (flat rectangle), \"l_bracket\" (two legs at a right angle), \"disc\" (round plate) or \"phone_stand\" (a desk stand for a phone or tablet: a base, a front lip and a leaning back rest; every size has a default, so \"make me a phone stand\" needs no numbers; width 140 or more makes it a tablet stand).",
             "enum": [
               "plate",
               "l_bracket",
-              "disc"
+              "disc",
+              "phone_stand"
             ]
+          },
+          "angle": {
+            "type": "number",
+            "description": "Phone stand only: how far the back rest leans, in degrees up from the desk. 90 is upright, 65 is the default."
           },
           "length": {
             "type": "number",
@@ -511,7 +516,7 @@
     {
       "name": "edit_feature",
       "title": "Change a step",
-      "description": "Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says \"make it 10 longer\", \"change the thickness to 5\", \"make that hole M5\", \"change the fillet radius to 3\", \"make step 2 deeper by 1\", \"delete the last one\", \"delete this\", \"make this hole M5\", \"remove the chamfer\" or \"move that hole left 5\". Numbers are millimetres.",
+      "description": "Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says \"make it 10 longer\", \"change the thickness to 5\", \"make that hole M5\", \"change the fillet radius to 3\", \"make step 2 deeper by 1\", \"delete the last one\", \"delete this\", \"get rid of that\", \"make this hole M5\", \"remove the chamfer\" or \"move that hole left 5\". With no number (\"make it thicker\", \"make that hole bigger\", \"a bit shorter\") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -600,6 +605,10 @@
           "distance": {
             "type": "number",
             "description": "With \"move\": how far, in millimetres."
+          },
+          "bigger": {
+            "type": "boolean",
+            "description": "With \"change\" or \"resize\" when the user gave no number: true for bigger, longer, wider, thicker, taller or deeper (\"make it thicker\"); false for smaller, shorter, narrower or thinner. Leave out value and delta then."
           }
         }
       }
@@ -811,7 +820,8 @@
               "wall",
               "volume",
               "holes",
-              "summary"
+              "summary",
+              "parameters"
             ]
           },
           "material": {
@@ -912,6 +922,150 @@
       }
     },
     {
+      "name": "check_design",
+      "title": "Check the design",
+      "description": "Check the part in Spoken Parts against physics and against the way it will be made, and say what is wrong with it: a stand that tips over when the screen is tapped, a back rest that wobbles, a wall too thin to print, a hole too close to an edge, inside corners a cutter cannot reach, a shape a laser cannot cut, a part too big for the bed. Use when the user says \"check the design\", \"will it tip over\", \"is it printable\", \"check it for laser cutting\", \"is it strong enough\", \"what is wrong with it\" or \"is it ready to make\". Each problem comes back with its measured numbers and, where there is one, the one-step repair that fix_design_issue applies. The app also runs these checks by itself after every change and names a new problem in the result of the tool that caused it. Read only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "process": {
+            "type": "string",
+            "description": "How the part will be made: \"3d_print\" (FDM printing), \"laser\" (laser or waterjet cut from flat sheet) or \"cnc\" (milled). Leave out to keep the one already set; unset, it follows the material (plastics are printed, sheet goods laser cut, metals milled).",
+            "enum": [
+              "3d_print",
+              "laser",
+              "cnc"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "set_parameter",
+      "title": "Set a parameter",
+      "description": "Set one named number of the part in Spoken Parts and rebuild it. Every size of every step is a parameter with a name: length, width, thickness, height, diameter, and for a phone stand angle, lip and gap; later steps are numbered by kind, as in hole1_diameter, hole1_inset, slot1_width, pocket1_radius, fillet1_radius or pattern1_spacing. Use when the user says \"set the angle to 60\", \"make the lip 15\", \"set hole 1 diameter to 5\", \"change the base depth to 110\" or names a parameter from list_parameters. Give value or delta. Lengths are millimetres, angles degrees.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The parameter, e.g. \"angle\", \"thickness\" or \"hole1_diameter\". Everyday words for the base sizes also work (\"lean\", \"wall\", \"base depth\"). Use list_parameters when unsure."
+          },
+          "value": {
+            "type": "number",
+            "description": "The new value: millimetres, degrees for an angle, a plain number for a count."
+          },
+          "delta": {
+            "type": "number",
+            "description": "How much to add instead; negative to take away. \"5 more\" is 5."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "fix_design_issue",
+      "title": "Fix a design problem",
+      "description": "Repair a problem that check_design found on the part in Spoken Parts, using the repair the app worked out from the numbers: lengthen the base so a stand stops tipping, thicken a wall, move a hole in from the edge, round the inside corners of a pocket, open up a hole too small to print. Use when the user says \"fix it\", \"fix that\", \"fix the thin wall\", \"stop it tipping over\" or \"fix everything\". One call is one undo, whatever it changed. Leave issue out to repair the worst problem.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "description": "Which problem to repair: \"worst\" (default), \"all\" (every problem that has a repair), or one kind as named by check_design.",
+            "enum": [
+              "worst",
+              "all",
+              "tip_over",
+              "flex",
+              "thin_wall",
+              "hole_edge",
+              "hole_fit",
+              "small_hole",
+              "sharp_corner",
+              "narrow_slot",
+              "flat_only"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "lint_for_process",
+      "title": "Lint for a process",
+      "description": "The hardware linter: check the part in Spoken Parts against one way of making it and say exactly what fails. \"3d_print\" checks walls under 2.4 mm, holes nearer the edge than 1.5 times their diameter or 2 mm, and bolt holes without 0.25 mm clearance; \"laser_cut\" checks webs under 2.5 mm, holes and tab slots with no kerf allowance, and holes within 2.5 mm of the edge; \"cnc\" checks walls under 2 mm, inside corners sharper than a 3.175 mm endmill (R1.6) and holes within 2.5 mm of the edge. Switches the app to that process: failing faces glow red on the part. Use for \"check this for 3D printing\", \"lint it for CNC\", \"switch to laser cutting\", \"can I mill this\", \"is it printable\". Returns a report: passed, a summary to say aloud, and each issue with its rule and the fix auto_fix_for_process would apply. Read only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "process": {
+            "type": "string",
+            "description": "How it will be made: \"3d_print\" (FDM printing), \"laser_cut\" (laser cut from 3 mm sheet) or \"cnc\" (3-axis milling, 3.175 mm endmill).",
+            "enum": [
+              "3d_print",
+              "laser_cut",
+              "cnc"
+            ]
+          }
+        },
+        "required": [
+          "process"
+        ]
+      }
+    },
+    {
+      "name": "auto_fix_for_process",
+      "title": "Auto-fix for a process",
+      "description": "Auto-Fix: apply every repair the hardware linter worked out for the part in Spoken Parts, rebuild it and lint it again, so it turns from red to green: thicken the wall to 3 mm, open bolt holes to clearance (M3 to 3.3), add laser kerf (+0.2 mm), move holes in from the edge, round inside corners to R2 for the cutter. Use for \"fix it\", \"fix it for laser cutting\", \"auto-fix\", \"make it printable\", \"make it manufacturable for CNC\". One call is one undo: \"undo\" brings the flawed part back to compare. Returns the issues before, the report after and every change applied.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "process": {
+            "type": "string",
+            "description": "Switch to this process first: \"3d_print\", \"laser_cut\" or \"cnc\". Leave out to fix for the process already chosen.",
+            "enum": [
+              "3d_print",
+              "laser_cut",
+              "cnc"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "list_parameters",
+      "title": "List the parameters",
+      "description": "List every named parameter of the part in Spoken Parts with its value, unit, step and allowed range: everything set_parameter can change. Use when the user asks \"what can I change\", \"list the parameters\", \"what are the dimensions of each step\" or before set_parameter when the name is not known. Read only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "look_at_part",
+      "title": "Look at the part",
+      "description": "Take a picture of the part as it is on screen in Spoken Parts and look at it: the view the user sees, dimension labels included, from the current camera or from a named side. Use when you need to see the shape to answer or to check your own work: \"what does it look like\", \"does that look right\", \"show me the front\", \"take a picture of it\", and after several changes before telling the user the part is done. The picture comes back as an image, and is also saved as a PNG in the Spoken Parts folder: the result gives its path, so it can be attached with the user's Slack, Google Drive or Gmail tools (\"send a picture of it to the build channel\"). The part itself is not changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "description": "Where to look from before the picture is taken: \"iso\" (the 3D view), \"top\", \"bottom\", \"front\", \"back\", \"left\" or \"right\". Leave out to keep the camera where the user has it.",
+            "enum": [
+              "iso",
+              "top",
+              "bottom",
+              "front",
+              "back",
+              "left",
+              "right"
+            ]
+          }
+        }
+      }
+    },
+    {
       "name": "get_part_state",
       "title": "Read the part",
       "description": "Read the part in Spoken Parts in numbers: every step with its values (sizes, positions, script params), the faces (id, side or normal, centre, size, area, which step made it), the edges (id, type, midpoint, length, groups such as outline or holes) and what the user is pointing at or has selected. Use when the user asks \"what do I have so far\", \"what steps are there\", \"what am I pointing at\", and before aiming a tool by face_id or edge_ids, or before writing a script that builds on the part. Not needed after every other tool: each result already includes the part's name, size and steps. For weight, fit, wall or hole count use inspect_part. Read only.",
@@ -923,7 +1077,7 @@
     {
       "name": "run_cad_command",
       "title": "Run a CAD command",
-      "description": "Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app's own parser reads them, and \"then\" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: \"set the material to steel\", \"use the goBILDA kit\", \"select all the top edges\", \"clear the selection\", \"start a plate 80 by 80 then fillet the corners 4\". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Give real numbers in millimetres (\"make it a bit bigger\" -> \"make it 10 longer\"). If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.",
+      "description": "Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app's own parser reads them, and \"then\" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: \"set the material to steel\", \"use the goBILDA kit\", \"select all the top edges\", \"clear the selection\", \"start a plate 80 by 80 then fillet the corners 4\". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Also for repeating the last hole, slot, pocket or kit step where the user points (\"another one here\", \"one more\", \"same again\"), and for the parts shelf, where every part made earlier is kept (\"list the parts\", \"open part 1\", \"next part\", \"previous part\", \"delete part 2\"). The app also takes \"make it thicker\" or \"make that hole bigger\" with no number and picks the step itself. Keep the user's words when they fit; give real numbers only when the user did. If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1991,18 +2145,20 @@
   "asr": {
     "vocabulary": [
       "fillet",
-      "M4",
-      "STL",
       "chamfer",
+      "M4",
+      "start a plate",
       "extrude",
-      "goBILDA",
-      "DXF",
-      "M3",
-      "M5",
       "counterbore",
-      "Spoken Parts",
+      "goBILDA",
       "L-bracket",
       "NEMA 17",
+      "Spoken Parts",
+      "STL",
+      "DXF",
+      "kit hole pattern",
+      "M3",
+      "M5",
       "NEMA 23",
       "M2",
       "M2.5",
@@ -2010,6 +2166,7 @@
       "M8",
       "M10",
       "STEP file",
+      "countersink",
       "wireframe",
       "x-ray",
       "cutout",
@@ -2029,7 +2186,14 @@
       "polycarbonate",
       "acrylic",
       "waterjet",
-      "baseplate"
+      "baseplate",
+      "phone stand",
+      "fix it",
+      "check the design",
+      "3D printing",
+      "laser cutting",
+      "tip over",
+      "CNC"
     ]
   }
 }

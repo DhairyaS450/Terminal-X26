@@ -9,6 +9,7 @@ import { faceAxes } from "../../core/geom";
 import type { Vec3 } from "../../core/types";
 import type { Guide } from "./describe";
 import { FatLines, lineMaterial } from "./fatlines";
+import { HEX } from "./theme";
 
 const RING_PX = 11;
 const TICK_FROM_PX = 15;
@@ -33,8 +34,8 @@ export class Aim {
   private readonly marker: LineSegments2;
   private readonly halo: LineSegments2;
   // Guides get the same dark under-stroke as the marker, or they vanish on the tinted face.
-  private readonly guideCasing = new FatLines({ color: 0x120c02, width: 3.2, opacity: 0.34, depthTest: false, renderOrder: 30 }, 8);
-  private readonly guides = new FatLines({ color: 0xffc247, width: 1.3, opacity: 0.95, depthTest: false, renderOrder: 31 }, 8);
+  private readonly guideCasing = new FatLines({ color: HEX.accentCasing, width: 3.4, opacity: 0.6, depthTest: false, renderOrder: 30 }, 8);
+  private readonly guides = new FatLines({ color: HEX.accent, width: 1.4, opacity: 1, depthTest: false, renderOrder: 31 }, 8);
   private readonly matrix = new Matrix4();
   private readonly point: Vec3 = [0, 0, 0];
   private u: Vec3 = [1, 0, 0];
@@ -45,10 +46,10 @@ export class Aim {
   constructor() {
     const geometry = new LineSegmentsGeometry();
     geometry.setPositions(markerPositions());
-    // A dark under-stroke keeps the amber readable on the amber-tinted face.
-    this.halo = new LineSegments2(geometry, lineMaterial({ color: 0x120c02, width: 4.8, opacity: 0.55, depthTest: false }));
+    // An ink under-stroke keeps the yellow readable on the yellow-tinted face and the light stage.
+    this.halo = new LineSegments2(geometry, lineMaterial({ color: HEX.accentCasing, width: 5, opacity: 0.85, depthTest: false }));
     this.halo.renderOrder = 32;
-    this.marker = new LineSegments2(geometry, lineMaterial({ color: 0xffe2a3, width: 2.4, depthTest: false }));
+    this.marker = new LineSegments2(geometry, lineMaterial({ color: HEX.accent, width: 2.4, depthTest: false }));
     this.marker.renderOrder = 33;
     for (const o of [this.halo, this.marker]) {
       o.matrixAutoUpdate = false;

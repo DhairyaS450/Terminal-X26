@@ -7,7 +7,9 @@
 // under the cursor, the feature list and the geometry kernel.
 
 import { describeFeature, partName } from "./describe";
-import type { Command, ExecResult, ExportFormat, Feature, GlanceBlock, PartGeometry, PointerContext, StepStatus, UiEffect, Vec3 } from "./types";
+import type { LintReport, ManufacturingProcess } from "./linter";
+import type { ParamView } from "./params";
+import type { Command, DesignIssue, ExecResult, ExportFormat, Feature, GlanceBlock, PartGeometry, PointerContext, Process, StepStatus, UiEffect, Vec3 } from "./types";
 
 export const DEFAULT_PORT = 4517;
 /**
@@ -24,9 +26,22 @@ export const HUB_HEADER = "x-spoken-parts";
 
 export interface SavedState {
   version: 1;
+  /** The open part's steps. Always the open part, so a reader that knows nothing of the shelf still gets it. */
   features: Feature[];
   material: string;
   kit: string;
+  /** How the part will be made, when the person chose one. Absent: it follows the material. */
+  process?: Process;
+  /** The parts shelf, every part in order (the open one included). Absent in states saved before the shelf. */
+  parts?: { features: Feature[] }[];
+  /** 0-based index into `parts` of the open part. */
+  open?: number;
+}
+
+/** What is on the parts shelf. `index` is the 0-based position of the open part. */
+export interface PartsList {
+  index: number;
+  items: { name: string; steps: number }[];
 }
 
 /** The public surface of `Session` (src/core/session.ts). */
@@ -41,6 +56,14 @@ export interface SessionApi {
   readonly kit: string;
   /** Kernel time of the last rebuild, in milliseconds. */
   readonly buildMs: number;
+  /** How the part will be made: chosen, or else what its material is usually made by. */
+  readonly process: Process;
+  /** What the design checks found on the part as it stands, worst first. */
+  readonly issues: DesignIssue[];
+  /** The hardware linter's report for the chosen process (src/core/linter.ts). */
+  readonly lint: LintReport;
+  /** Every editable number of every step, by name. */
+  params(): ParamView[];
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   /** Called after every change to features, geometry, material or kit. */
@@ -51,6 +74,8 @@ export interface SessionApi {
   run(commands: Command[], ptr?: PointerContext): Promise<ExecResult[]>;
   load(state: SavedState): Promise<void>;
   save(): SavedState;
+  /** The parts shelf: one entry per part, in order, and which one is open. */
+  parts(): PartsList;
 }
 
 // ------------------------------------------------------------------ summaries
@@ -65,6 +90,14 @@ export interface PartSummary {
   volume: number;
   material: string;
   kit: string;
+  /** How it will be made ("fdm", "laser", "cnc"). Absent from apps older than the design checks. */
+  process?: Process;
+  /** What the design checks found, worst first: enough to say it and to ask for the repair. */
+  issues?: { rule: string; severity: "error" | "warn" | "info"; title: string; say: string; step?: number; fix?: string }[];
+  /** The named parameters: what "set the angle to 60" can reach. */
+  params?: { name: string; value: number; unit: string }[];
+  /** The hardware linter, red or green, for the chosen process. Absent from apps older than the linter. */
+  lint?: { process: ManufacturingProcess; passed: boolean; summary: string; issues: number; rules: string[] };
 }
 
 export interface PointerSummary {
@@ -76,9 +109,15 @@ export interface PointerSummary {
   selectedEdges: number;
 }
 
-export function summarize(s: Pick<SessionApi, "features" | "steps" | "geometry" | "material" | "kit">): PartSummary {
+export function summarize(s: Pick<SessionApi, "features" | "steps" | "geometry" | "material" | "kit"> & Partial<Pick<SessionApi, "process" | "issues" | "params" | "lint">>): PartSummary {
   const g = s.geometry;
+  const extra: Partial<PartSummary> = {};
+  if (s.process) extra.process = s.process;
+  if (s.lint && s.features.length) extra.lint = { process: s.lint.process, passed: s.lint.passed, summary: s.lint.summary, issues: s.lint.issues.length, rules: s.lint.issues.map((i) => i.rule) };
+  if (s.issues) extra.issues = s.issues.slice(0, 8).map((i) => ({ rule: i.rule, severity: i.severity, title: i.title, say: i.say, ...(i.step ? { step: i.step } : {}), ...(i.fix ? { fix: i.fix.label } : {}) }));
+  if (typeof s.params === "function" && s.features.length) extra.params = s.params().slice(0, 40).map((p) => ({ name: p.name, value: p.value, unit: p.unit }));
   return {
+    ...extra,
     name: partName(s.features),
     steps: s.features.map((f, i) => {
       const d = describeFeature(f, s.steps[i]);
@@ -98,7 +137,8 @@ export type Source = "typed" | "dictation" | "agent" | "intent" | "hook" | "api"
 
 export interface WireFile {
   name: string;
-  format: ExportFormat;
+  /** "png": a picture of the view, not an export of the part. */
+  format: ExportFormat | "png";
   /** Absolute path on disk once the hub saved it. */
   path: string;
   size: number;
@@ -115,6 +155,10 @@ export interface WireResult {
   effects?: UiEffect[];
   files?: WireFile[];
   data?: Record<string, unknown>;
+  /** A design problem this change brought in, in one sentence. */
+  alert?: string;
+  /** A picture of the view for an agent to look at: base64, no data-URL prefix. */
+  image?: { mime: string; data: string; width: number; height: number };
 }
 
 export interface ExecRequest {

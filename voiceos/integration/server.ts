@@ -1,6 +1,6 @@
 // GENERATED FILE: do not edit.
-// source-hash: 9465465c91ff
-// source-files: src/core/describe.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts;voiceos/src/turnlog.ts
+// source-hash: 553b381d8f6f
+// source-files: src/core/describe.ts;src/core/dfm.ts;src/core/linter.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/stand.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts;voiceos/src/turnlog.ts
 // Built by voiceos/build.mjs from voiceos/src/server.ts. Change the source, then run "node voiceos/build.mjs".
 // Plain JavaScript with every dependency inlined, in a .ts file because that is what VoiceOS runs: bun server.ts
 import { createRequire as __spokenPartsCreateRequire } from "node:module";
@@ -2241,8 +2241,8 @@ var require_resolve = __commonJS({
       }
       return count;
     }
-    function getFullPath(resolver, id = "", normalize) {
-      if (normalize !== false)
+    function getFullPath(resolver, id = "", normalize2) {
+      if (normalize2 !== false)
         id = normalizeId(id);
       const p = resolver.parse(id);
       return _getFullPath(resolver, p);
@@ -3871,7 +3871,7 @@ var require_fast_uri = __commonJS({
       }
       return stringScheme;
     }
-    function normalize(uri, options) {
+    function normalize2(uri, options) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
         normalizeString(uri, options);
@@ -4271,7 +4271,7 @@ var require_fast_uri = __commonJS({
     }
     var fastUri = {
       SCHEMES,
-      normalize,
+      normalize: normalize2,
       resolve,
       resolveComponent,
       equal,
@@ -36857,20 +36857,20 @@ var METRIC = {
   M12: { clearance: 13.5, close: 13, tap: 10.2, cbore: [20, 13], csink: 27.21 }
 };
 var MATERIALS = [
-  { key: "aluminium", name: "Aluminium 6061", density: 2.7, aliases: ["aluminium", "aluminum", "6061", "alu", "ali"] },
-  { key: "steel", name: "Mild steel", density: 7.85, aliases: ["steel", "mild steel"] },
-  { key: "stainless", name: "Stainless 304", density: 8, aliases: ["stainless", "stainless steel", "304"] },
-  { key: "brass", name: "Brass", density: 8.5, aliases: ["brass"] },
-  { key: "titanium", name: "Titanium Gr5", density: 4.43, aliases: ["titanium"] },
-  { key: "pla", name: "PLA", density: 1.24, aliases: ["pla", "p l a"] },
-  { key: "petg", name: "PETG", density: 1.27, aliases: ["petg", "p e t g"] },
-  { key: "abs", name: "ABS", density: 1.04, aliases: ["abs", "a b s"] },
-  { key: "nylon", name: "Nylon", density: 1.14, aliases: ["nylon"] },
-  { key: "polycarbonate", name: "Polycarbonate", density: 1.2, aliases: ["polycarbonate", "polycarb", "lexan"] },
-  { key: "acrylic", name: "Acrylic", density: 1.18, aliases: ["acrylic", "plexiglass", "perspex"] },
-  { key: "delrin", name: "Delrin (acetal)", density: 1.41, aliases: ["delrin", "acetal"] },
-  { key: "carbon", name: "Carbon fibre plate", density: 1.55, aliases: ["carbon fibre", "carbon fiber", "carbon"] },
-  { key: "plywood", name: "Birch plywood", density: 0.68, aliases: ["plywood", "wood", "birch"] }
+  { key: "aluminium", name: "Aluminium 6061", density: 2.7, strength: 240, modulus: 69e3, aliases: ["aluminium", "aluminum", "6061", "alu", "ali"] },
+  { key: "steel", name: "Mild steel", density: 7.85, strength: 250, modulus: 2e5, aliases: ["steel", "mild steel"] },
+  { key: "stainless", name: "Stainless 304", density: 8, strength: 215, modulus: 193e3, aliases: ["stainless", "stainless steel", "304"] },
+  { key: "brass", name: "Brass", density: 8.5, strength: 200, modulus: 1e5, aliases: ["brass"] },
+  { key: "titanium", name: "Titanium Gr5", density: 4.43, strength: 880, modulus: 114e3, aliases: ["titanium"] },
+  { key: "pla", name: "PLA", density: 1.24, strength: 35, modulus: 3e3, aliases: ["pla", "p l a", "plastic", "printed plastic"] },
+  { key: "petg", name: "PETG", density: 1.27, strength: 32, modulus: 2e3, aliases: ["petg", "p e t g"] },
+  { key: "abs", name: "ABS", density: 1.04, strength: 28, modulus: 2100, aliases: ["abs", "a b s"] },
+  { key: "nylon", name: "Nylon", density: 1.14, strength: 45, modulus: 1700, aliases: ["nylon"] },
+  { key: "polycarbonate", name: "Polycarbonate", density: 1.2, strength: 60, modulus: 2300, aliases: ["polycarbonate", "polycarb", "lexan"] },
+  { key: "acrylic", name: "Acrylic", density: 1.18, strength: 65, modulus: 3e3, aliases: ["acrylic", "plexiglass", "perspex"] },
+  { key: "delrin", name: "Delrin (acetal)", density: 1.41, strength: 65, modulus: 2900, aliases: ["delrin", "acetal"] },
+  { key: "carbon", name: "Carbon fibre plate", density: 1.55, strength: 500, modulus: 6e4, aliases: ["carbon fibre", "carbon fiber", "carbon"] },
+  { key: "plywood", name: "Birch plywood", density: 0.68, strength: 40, modulus: 9e3, aliases: ["plywood", "wood", "birch"] }
 ];
 function findMaterial(text) {
   if (!text) return null;
@@ -36900,7 +36900,29 @@ function findKit(text) {
   return null;
 }
 
+// src/core/describe.ts
+function materialName(key) {
+  return MATERIALS.find((m) => m.key === key)?.name ?? key;
+}
+
+// src/core/dfm.ts
+var PROCESSES = {
+  fdm: { key: "fdm", name: "3D printing", short: "3D print", minWall: 1.2, minHole: 2, minSlot: 1.5, cornerRadius: 0, edgeFactor: 0.5, bed: [220, 220, 250] },
+  laser: { key: "laser", name: "laser cutting", short: "Laser", minWall: 1, minHole: 1, minSlot: 1, cornerRadius: 0, edgeFactor: 1, bed: [600, 400, 10] },
+  cnc: { key: "cnc", name: "CNC milling", short: "CNC", minWall: 1, minHole: 1, minSlot: 3.2, cornerRadius: 1.6, edgeFactor: 0.5, bed: [300, 200, 60] }
+};
+var PROCESS_KEYS = Object.keys(PROCESSES);
+function findProcess(text) {
+  if (!text) return null;
+  const t = text.toLowerCase();
+  if (/\b(?:3 ?d ?print(?:ing|ed|er)?|print(?:ing|ed|er)?|fdm|fff|filament|additive)\b/.test(t)) return "fdm";
+  if (/\b(?:laser|water ?jet|plasma|sheet|flat ?pack)\b/.test(t)) return "laser";
+  if (/\b(?:cnc|mill(?:ing|ed)?|machin(?:e|ed|ing)|router|routing)\b/.test(t)) return "cnc";
+  return null;
+}
+
 // src/core/parser.ts
+var LENIENT = false;
 var N = String.raw`(?<![a-z\d.])(-?\d+(?:\.\d+)?)(?![a-z\d])`;
 var BREAK = "|";
 var MAX_LENGTH = 600;
@@ -36950,7 +36972,10 @@ var WORD_FIXES = [
   [/\biso metric\b/g, "isometric"],
   [/\bcentre/g, "center"],
   [/\balumin(?:i)?um\b/g, "aluminium"],
-  [/\bgo ?b(?:u)?ild(?:a|er)\b|\bgo build a\b/g, "gobilda"],
+  // "go build a plate" is a request to build one, not the goBILDA kit.
+  [/\bgo ?b(?:u)?ild(?:a|er)\b(?! (?:new )?(?:plate|lbracket|bracket|disc|disk|sheet|panel)\b)|\bgo build a\b(?! (?:new )?(?:plate|lbracket|bracket|disc|disk|sheet|panel|hole|slot|pocket)\b)/g, "gobilda"],
+  // "one more hole here" is another hole; "one more" alone is the repeat command.
+  [/\bone more (?=(?:holes?|slots?|pockets?|cutouts?|windows?)\b)/g, "another "],
   // counts
   [/\btwice\b/g, "2 times"],
   [/\bonce\b/g, "1 times"],
@@ -36969,7 +36994,13 @@ var WORD_FIXES = [
   [/\bstep (?:to|too)\b(?= (?:to|should|is)\b)/g, "step 2"],
   // Judges' phrasings: "a hole over here", "cut a hole here".
   [/\bover (here|there)\b/g, "$1"],
-  [/\bcut (an?|another|one|some) (holes?)\b/g, "drill $1 $2"]
+  [/\bcut (an?|another|one|some) (holes?)\b/g, "drill $1 $2"],
+  // "change the thickness two 5": "two" is the homophone of "to", said before the number meant.
+  [/\b(thickness|length|width|height|depth|diameter|radius|spacing|pitch) (?:too|two) (?=-?\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b)/g, "$1 to "],
+  // Greetings in front of a command say nothing about it.
+  [/^ ?(?:good (?:morning|afternoon|evening)|hello|hi there|hey there|hiya|howdy)\b/g, " "],
+  // "nah, get rid of it": a spoken shrug.
+  [/^ ?(?:nah|naw|meh)\b/g, " "]
 ];
 var SIZE_WORD = "thick|long|wide|deep|tall|times|longer|shorter|wider|narrower|thicker|thinner|taller|bigger|smaller|deeper";
 var NUMBER_FIXES = [
@@ -36986,13 +37017,15 @@ var NUMBER_FIXES = [
   [/\bate (?=mm\b)/g, "8 "],
   [/\b(with|add|and|plus|drill|put|make) (?:for|fore) (?=m\d+(?:\.\d+)? (?:\w+ )?holes?\b|holes\b)/g, "$1 4 "],
   // "hole here, M4" heard as "hole here and four".
-  [/\b(holes? (?:right )?(?:here|there)) (?:\| )?(?:and|am|im) (?:(\d+)|for|fore)(?= \||$)/g, (m, lead, n2) => METRIC[`M${n2 ?? 4}`] ? `${lead} m${n2 ?? 4}` : m],
+  [/\b(holes? (?:right )?(?:here|there)) (?:\| )?(?:and|am|im|an|in|em) (?:(\d+)|for|fore)(?=(?: (?:please|pls|thanks|thank you|now))* \||(?: (?:please|pls|thanks|thank you|now))*$)/g, (m, lead, n2) => METRIC[`M${n2 ?? 4}`] ? `${lead} m${n2 ?? 4}` : m],
+  // "put an M4 hole here" heard as "put an and four hole here".
+  [/\b(an?|the|one) (?:and|am|em|an|in) (\d+(?:\.\d+)?)(?= (?:(?:clearance|tapped|counterbored?|countersunk|countersink|counterbore|mounting|bolt|screw) )*holes?\b)/g, (m, lead, n2) => METRIC[`M${n2}`] ? `${lead} m${n2}` : m],
   [/\b(?:minus|negative) (\d)/g, "-$1"],
   [/\b(?:nema|nima|neema|nemo) ?(\d+)\b/g, "nema$1"]
 ];
 var OWNED = "3d printer|printer|print bed|bed|cursor|mouse|pointer|kit|team kit|build system|selection|part|bracket|model|laser|slicer|router";
 var FILLER = /\b(?:right now|please|pls|um+|uh+|erm?|hmm+|okay|ok|alright|hey|kindly|thank you|thanks|cheers|just|now|instead|for me|real quick|i guess|i think|you know)\b/g;
-var ASKING = "so|well|and|oh|ah|yeah|yes|yep|also|actually|basically|can you|could you|would you|will you|can we|could we|shall we|can i|could i|do(?= an? )|i want to|i want you to|i need to|i need you to|we need to|we should|we want to|i would like to|id like to|i wanna|lets|let us|let me|go ahead and|go and|try to|how about we|how about|why dont we|do me a favou?r and";
+var ASKING = "so|well|and|oh|ah|yeah|yes|yep|also|actually|basically|can you|could you|would you|will you|can we|could we|shall we|can i|could i|do(?= an? )|i want to|i want you to|i need to|i need you to|we need to|we should|we want to|i would like to|id like to|i wanna|i would like you to|id like you to|would you mind|you can|you could|im going to|i am going to|im gonna|were going to|we are going to|lets|let us|let me|go ahead and|go on and|go and|go(?= (?:build|make|create|start|draw|add|put|drill|fillet|chamfer|extrude|pattern)\\b)|try to|how about we|how about|why dont we|do me a favou?r and";
 var ASKING_LEAD = new RegExp(String.raw`(^|\| |\b(?:then|and) )(?:(?:${ASKING}|right(?= \|)) (?:\| )?)+`, "g");
 var ASKING_TAIL = /(?: (?:would|will|can|could) you| if you (?:can|could|would)| if possible| for now| quickly)+(?= \||$)/g;
 function applyFixes(s, fixes) {
@@ -37020,20 +37053,29 @@ function tidy(raw) {
   s = applyFixes(s, WORD_FIXES);
   s = wordsToDigits(s);
   s = applyFixes(s, NUMBER_FIXES);
+  if (/\b(?:plate|sheet|panel|lbracket|bracket|disc|disk|slot|pocket|cutout|window|recess)\b/.test(s) && !/\b(?:pattern|array|repeat|around|copies|circle)\b/.test(s)) {
+    s = s.replace(/(\d) (?:times|into|cross|multiplied by) (?=-?\d)/g, "$1 by ");
+  }
   s = s.replace(new RegExp(`${N} cm\\b`, "g"), (_, a) => String(round(Number(a) * 10)));
   s = s.replace(new RegExp(`${N} inch\\b`, "g"), (_, a) => String(round(Number(a) * 25.4)));
   s = s.replace(/(\d) mm\b/g, "$1");
   s = s.replace(/\bmm\b/g, " ").replace(/\s+/g, " ");
   s = s.replace(/(\d) x (?=\d)/g, "$1 by ");
   s = s.replace(new RegExp(String.raw`\b(?:my|our) (?=(?:${OWNED})\b)`, "g"), "the ");
+  s = s.replace(/^(?:\| )?((?:is|are) (?:it|this|that|the (?:part|plate|bracket|disc|design|model))) (?:ok|okay|alright|all right|fine)(?= \||$)/, "$1 good");
   s = s.replace(FILLER, " ").replace(/\s+/g, " ").trim();
   s = s.replace(/\b(?:can|could|may) (?:i|we) (?:get|have)\b|\blets (?:get|have)\b|\bi(?: woul)?d like\b(?! to\b)/g, "give me");
   s = `${s} `.replace(ASKING_LEAD, "$1").trim().replace(ASKING_TAIL, "");
+  s = s.replace(/^(?:no|nope) (?:\| )?(?=(?:make|change|set|resize)\b)/, "");
   s = s.replace(/^((?:(?:oops|whoops|no|wait) (?:\| )?)+)(?=undo\b)/, (m) => m.replace(/\| /g, ""));
   return s.replace(/\s+/g, " ").replace(/(?:\| ?)+/g, "| ").replace(/^\| /, "").replace(/ ?\| ?$/, "").trim();
 }
 function unmark(s) {
   return s.replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+}
+function normalize(raw) {
+  if (typeof raw !== "string" || raw.length > MAX_LENGTH) return "";
+  return unmark(tidy(raw));
 }
 var Scan = class {
   constructor(s) {
@@ -37117,6 +37159,9 @@ function insetIn(sc) {
   return m ? Number(m[1]) : void 0;
 }
 function whereIn(sc) {
+  if (/\b(?:here|there)\b/.test(sc.s) && /\b(?:near|by|at|in|close to|next to) (?:the |a |this |that |one )?corner\b/.test(sc.s) && !/\b(?:each|every|all|4) corners?\b|\bcorners\b/.test(sc.s)) {
+    sc.cut(/\b(?:near|by|at|in|close to|next to) (?:the |a |this |that |one )?corner\b/);
+  }
   if (sc.cut(/\b(?:in|at|on|to|near) (?:each of |all of |all |each |every )?(?:the )?(?:4 )?corners?\b|\b(?:each|every|all 4|4|all) corners?\b|\bcorner holes?\b/)) {
     return { where: { at: "corners", inset: insetIn(sc) }, explicit: true };
   }
@@ -37137,9 +37182,46 @@ function faceIn(sc) {
 }
 function placedOn(sc) {
   const lead = "(?:of|on|in|into|through|from|to|at)";
-  const m = sc.cut(new RegExp(`\\b${lead} the (top|bottom|underside)(?: face| side| surface)?\\b(?! (?:left|right|front|back|rear|corner|corners|edge|edges|half|view)\\b)`)) ?? sc.cut(new RegExp(`\\b${lead} the (front|back|rear|left|right) (?:face|side|surface)\\b`));
+  const m = sc.cut(new RegExp(`\\b${lead} (?:the )?(top|bottom|underside)(?: face| side| surface)?\\b(?! (?:left|right|front|back|rear|corner|corners|edge|edges|half|view)\\b)`)) ?? sc.cut(new RegExp(`\\b${lead} (?:the )?(front|back|rear|left|right) (?:face|side|surface)\\b`));
   if (!m) return void 0;
   return m[1] === "rear" ? "back" : m[1] === "underside" ? "bottom" : m[1];
+}
+var SIZE_WORDS = {
+  tiny: { hole: "M2", slot: [8, 2.4], pocket: [6, 6] },
+  small: { hole: "M3", slot: [12, 3.4], pocket: [10, 10] },
+  medium: { hole: "M4", slot: [20, 4.5], pocket: [20, 15] },
+  big: { hole: "M6", slot: [30, 6.6], pocket: [30, 20] },
+  huge: { hole: "M10", slot: [40, 11], pocket: [50, 30] }
+};
+var SIZE_ALIAS = {
+  tiny: "tiny",
+  teeny: "tiny",
+  wee: "tiny",
+  miniature: "tiny",
+  mini: "tiny",
+  small: "small",
+  little: "small",
+  smallish: "small",
+  medium: "medium",
+  normal: "medium",
+  regular: "medium",
+  standard: "medium",
+  average: "medium",
+  mid: "medium",
+  big: "big",
+  large: "big",
+  biggish: "big",
+  bigger: "big",
+  larger: "big",
+  huge: "huge",
+  massive: "huge",
+  giant: "huge",
+  enormous: "huge"
+};
+var SIZE_NAME = new RegExp(`\\b(${Object.keys(SIZE_ALIAS).filter((w) => w !== "bigger" && w !== "larger").join("|")}|(?:a )?(?:bigger|larger) (?=(?:\\w+ )?(?:holes?|slots?|pockets?|cutouts?|windows?)\\b))(?: sized?)?\\b`);
+function sizeIn(sc) {
+  const m = sc.cut(SIZE_NAME);
+  return m ? SIZE_ALIAS[m[1].replace(/^a /, "").trim()] : void 0;
 }
 function words(...lists) {
   return new Set(lists.join(" ").split(/\s+/).filter(Boolean));
@@ -37199,6 +37281,10 @@ var FORMAT = "stl|step|dxf";
 var TRANSFER = "send|post|share|email|upload|save|put|drop|export|download";
 var COMPARE = "longer|shorter|wider|narrower|thicker|thinner|taller|higher|lower";
 var DIRECTION = "left|right|up|down|forward|forwards|back|backward|backwards|north|south|east|west";
+var DEGREE = "(?:(?:a )?(?:little |tiny )?(?:bit|touch|tad|smidge|smidgen|hair)|a little|slightly|somewhat|a lot|lots|much|way|quite a bit|a fair bit|a good bit)";
+var BIG_DEGREE = /\b(?:a lot|lots|much|way|quite a bit|a fair bit|a good bit)\b/;
+var DEGREE_VOCAB = "little tiny bit touch tad smidge smidgen hair slightly somewhat lot lots much way quite fair good even more";
+var EDIT_DIR = "bigger|larger|smaller|wider|narrower|longer|shorter|deeper|shallower|tighter|looser|taller|thicker|thinner|higher|lower";
 function dimOf(word) {
   if (/long|length|short/.test(word)) return "length";
   if (/wide|width|wider|narrow/.test(word)) return "width";
@@ -37206,13 +37292,182 @@ function dimOf(word) {
   if (/across|diameter/.test(word)) return "diameter";
   return "height";
 }
+var STAND_NOUN = "(?:stand|dock|holder|cradle|rest)";
+var DEVICE = "(?:phone|iphone|mobile|cell ?phone|smartphone|tablet|ipad|device|desk)";
+var PARAM_KIND = "hole|slot|pocket|pattern|fillet|chamfer|ring|extrude|grid";
+var PARAM_WORD = "diameter|radius|inset|spacing|length|width|height|depth|distance|columns|rows|count|pitch";
+var FIX_RULES = [
+  [/\b(?:tip|tips|tipping|tippy|fall|falls|falling|stability|unstable|balance)\b/, "tip_over"],
+  [/\b(?:wobble|wobbles|wobbly|flex|flexes|flexing|bendy|bending|springy)\b/, "flex"],
+  [/\bholes?\b.*\b(?:edge|edges|close)\b|\bedge\b/, "hole_edge"],
+  [/\b(?:clearance|kerf|tight holes?|bolt holes?)\b/, "hole_fit"],
+  [/\b(?:small|tiny) holes?\b/, "small_hole"],
+  [/\b(?:thin|wall|walls|floor)\b/, "thin_wall"],
+  [/\bcorners?\b/, "sharp_corner"],
+  [/\bslots?\b/, "narrow_slot"]
+];
 var rules = [
+  // ------------------------------------------------------------ a stand for a phone or tablet
+  {
+    name: "stand",
+    words: words(
+      "start make create new build draw begin give need want generate design model sketch print",
+      "phone iphone mobile cell cellphone smartphone tablet ipad device desk stand dock holder cradle rest my our your",
+      "wide deep long tall high thick width depth length height thickness deg degrees degree angle angled leaning lean leans tilted tilt back that which fits fit holds hold"
+    ),
+    run(s) {
+      if (!new RegExp(`\\b${DEVICE} ${STAND_NOUN}\\b|\\b${STAND_NOUN} for (?:a |an |my |our |your |the )?${DEVICE}\\b`).test(s)) return null;
+      const leads = new RegExp(`^(?:a |an |new |another )?${DEVICE} ${STAND_NOUN}\\b`).test(s);
+      if (!CREATE_VERB.test(s) && !/^print\b/.test(s) && !leads) return null;
+      const sc = new Scan(s);
+      const angle = sc.named("deg|degrees|degree");
+      const out = { type: "create", shape: "stand" };
+      if (/\b(?:tablet|ipad)\b/.test(s)) out.device = "tablet";
+      const width = sc.named("wide|width");
+      const length = sc.named("deep|long|depth|length");
+      const height = sc.named("tall|high|height");
+      const thickness = sc.named("thick|thickness");
+      if (sc.nums().length) return null;
+      if (width !== void 0) out.width = width;
+      if (length !== void 0) out.length = length;
+      if (height !== void 0) out.height = height;
+      if (thickness !== void 0) out.thickness = thickness;
+      if (angle !== void 0) out.angle = angle;
+      return out;
+    }
+  },
+  // ------------------------------------------------------------ design checks and their fixes
+  {
+    name: "check",
+    answers: true,
+    words: words(
+      "check checks checking run do verify validate review audit test analyze analyse design dfm manufacturing manufacturability physics lint relint",
+      "my part model stand plate bracket disc for with issues issue problems problem errors flaws mistakes wrong anything something any there",
+      "is are can could will would does do should i we you be print printed printing printable printer 3d laser cut cutting cutter cnc mill milled milling machine machined machining",
+      "make made manufacture manufactured manufacturable makeable tip tips over fall falls stable sturdy strong enough hold up work ok okay good ready what whats now please"
+    ),
+    run(s) {
+      const part = "(?:it|this|that|the (?:part|design|model|stand|plate|bracket|disc)|my (?:part|design|model|stand))";
+      const asked = (
+        // The hardware linter: "lint it", "lint this for CNC", "lint for laser cutting".
+        new RegExp(`^(?:please )?(?:lint|re ?lint)(?: ${part})?(?: for\\b.*)?$`).test(s) || new RegExp(`^(?:please )?(?:check|verify|validate|review|audit|test|analy[sz]e) ${part}\\b`).test(s) || /^(?:please )?(?:run|do) (?:a |the )?(?:design |dfm |manufacturing |physics )?(?:check|checks|review|audit)\b/.test(s) || /^(?:design|dfm|manufacturing|manufacturability|physics) (?:check|checks|review|audit)\b/.test(s) || /^check (?:for )?(?:any |the )?(?:issues|problems|errors|flaws|mistakes)\b/.test(s) || /^check (?:the )?(?:design|dfm|manufacturability|physics)\b/.test(s) || new RegExp(`^(?:is|are) (?:there )?(?:anything|something|any (?:issues|problems|errors|flaws)) (?:wrong )?(?:with ${part})?$`).test(s) || new RegExp(`^(?:what is|whats) wrong(?: with ${part})?$`).test(s) || new RegExp(`^any (?:issues|problems|errors|flaws)(?: with ${part})?$`).test(s) || new RegExp(`^(?:can|could|should) (?:i|we|you) (?:3d )?(?:print|laser cut|cut|mill|machine|make|manufacture) ${part}\\b`).test(s) || new RegExp(`^(?:is|are) ${part} (?:3d )?(?:printable|manufacturable|makeable|stable|sturdy|strong enough|ready|ok|okay|good)\\b`).test(s) || new RegExp(`^(?:will|would|does|can|could) ${part} (?:3d )?(?:print|tip|tip over|fall over|fall|hold up|hold|work)\\b`).test(s)
+      );
+      if (!asked) return null;
+      const named = /\b(?:print|printed|printing|printable|printer|laser|cnc|mill|milled|milling|machine|machined|machining)\b/.test(s) ? findProcess(s) : null;
+      return named ? { type: "check", process: named } : { type: "check" };
+    }
+  },
+  {
+    name: "picture",
+    words: words(
+      "take grab save get capture snap give show send picture pic photo image screenshot screen shot snapshot render",
+      "of part model stand plate bracket disc view from side front back rear top bottom left right iso isometric above below now please"
+    ),
+    run(s) {
+      const noun = "(?:picture|pic|photo|image|screenshot|screen shot|snapshot|render)";
+      if (!new RegExp(`^(?:please )?(?:(?:take|grab|save|get|capture|snap|give me|show me) (?:a |an |the )?${noun}|${noun})\\b`).test(s)) return null;
+      const side = /\b(?:from|of) (?:the )?(top|bottom|front|back|rear|left|right|side|iso|isometric|above|below)\b/.exec(s);
+      const view = side ? VIEW_OF[side[1]] : void 0;
+      return view ? { type: "snapshot", view } : { type: "snapshot" };
+    }
+  },
+  {
+    name: "fix",
+    words: words(
+      "fix fixed repair resolve solve correct sort out yes ok okay please go ahead now for me up auto autofix",
+      "issue issues problem problems error errors warning warnings flaw flaws all every everything first worst",
+      "thin wall walls floor hole holes edge edges close tip tips tipping tippy over fall falls falling stability unstable balance wobble wobbles wobbly flex flexes flexing bendy bending springy corner corners sharp slot slots narrow small tiny too",
+      "clearance kerf tight bolt print printing printed 3d laser cut cutting cnc mill milling machining make it printable manufacturable millable"
+    ),
+    run(s) {
+      const lead = "(?:(?:yes|ok|okay|please|go ahead and|now) )*";
+      const auto = new RegExp(`^${lead}auto ?fix\\b(.*)$`).exec(s);
+      const make = new RegExp(`^${lead}make (?:it|this|that|the part) (printable|millable|machinable|laser ?cuttable|manufacturable|makeable)\\b(.*)$`).exec(s);
+      if (auto || make) {
+        const able = { printable: "fdm", millable: "cnc", machinable: "cnc", "laser cuttable": "laser", lasercuttable: "laser" };
+        const process4 = make && able[make[1]] ? able[make[1]] : findProcess(auto ? auto[1] : make[2]);
+        return process4 ? { type: "fix", all: true, process: process4 } : { type: "fix", all: true };
+      }
+      const m = new RegExp(`^${lead}(?:fix|repair|resolve|solve|correct|sort out)\\b(.*)$`).exec(s);
+      if (!m) return null;
+      const rest = m[1].trim();
+      const forProcess = /\bfor (?:the )?(.+)$/.exec(rest);
+      const process3 = forProcess ? findProcess(forProcess[1]) : null;
+      if (process3) return { type: "fix", all: true, process: process3 };
+      if (/\b(?:all|every|everything|them|those|these|issues|problems|errors|warnings|flaws)\b/.test(rest)) return { type: "fix", all: true };
+      const named = FIX_RULES.find(([re]) => re.test(rest));
+      return named ? { type: "fix", rule: named[1] } : { type: "fix" };
+    }
+  },
+  {
+    name: "process",
+    words: words(
+      "set use switch change make process method manufacturing way made be will going gonna im am were are is go move flip to over back ok okay now please",
+      "print printed printing printer 3d laser cut cutting cutter cnc mill milled milling machine machined machining waterjet sheet"
+    ),
+    run(s) {
+      const m = /^(?:set|switch|change) (?:the )?(?:process|method|manufacturing(?: method| process)?)(?: to| for)? (.+)$/.exec(s) || // "Switch to CNC", "go to laser cutting", "change it to 3D printing".
+      /^(?:(?:ok|okay|now|please) )*(?:switch|change|go|move|flip)(?: it| this| over| back)? to ((?:3d )?print\w*|(?:a )?laser(?: cut\w*)?|cnc(?: mill\w*| machin\w*)?|mill\w*|machin\w*)$/.exec(s) || /^(?:i am|im|we are|were) (?:going to |gonna )?((?:3d )?(?:print|laser cut|mill|machine)\w*)(?: (?:it|this|that))?$/.exec(s) || /^use ((?:3d )?printing|laser cutting|cnc(?: milling| machining)?|a laser(?: cutter)?|a (?:3d )?printer|a (?:cnc )?(?:mill|machine))$/.exec(s) || /^(?:it|this|that) (?:will be|is going to be|is) ((?:3d )?printed|laser cut|milled|machined|cnc machined|cnc milled)$/.exec(s);
+      const process3 = m ? findProcess(m[1]) : null;
+      return process3 ? { type: "process", process: process3 } : null;
+    }
+  },
+  // ------------------------------------------------------------ named parameters, and a stand's own sizes
+  {
+    name: "parameters",
+    answers: true,
+    words: words(
+      "set change make update adjust lean tilt put list show what are whats parameter parameters dimensions numbers named called can",
+      "angle lip gap base rest depth length height deep long tall high back forward upright more less steeper flatter deg degrees degree should be is stand phone tablet further straighter leg legs both each vertical standing",
+      "hole slot pocket pattern fillet chamfer ring extrude grid diameter radius inset spacing width distance columns rows count pitch",
+      COMPARE.replace(/\|/g, " "),
+      DEGREE_VOCAB
+    ),
+    run(s) {
+      if (/^(?:list|show)(?: me)?(?: all)?(?: the)? parameters$|^(?:what are|whats) the parameters$|^what (?:parameters )?can i change$|^parameters$/.test(s)) return { type: "inspect", q: "parameters" };
+      if (QUESTION.test(s)) return null;
+      const sc = new Scan(s);
+      const lead = "(?:set|change|make|update|adjust|put)";
+      const named = new RegExp(`^${lead} (?:the )?(?:parameter )?(${PARAM_KIND}) ?(\\d+) (${PARAM_WORD})(?: parameter)? (?:to |at |be )?${N}$`).exec(s);
+      if (named) return { type: "param", name: `${named[1]}${named[2]}_${named[3]}`, value: Number(named[4]) };
+      const lean = new RegExp(`^(?:lean|tilt) (?:it|this|that|the (?:rest|back|stand|phone|tablet)) (?:back |forward )?(?:to |at |by )?${N}(?: deg| degrees?)?$`).exec(s) ?? new RegExp(`^${lead} (?:the |its )?(?:lean|tilt|(?:stand|rest|back rest|phone|tablet) angle) (?:to |at |be )?${N}(?: deg| degrees?)?$`).exec(s);
+      if (lean) return { type: "resize", dim: "angle", value: Number(lean[1]) };
+      if (/^(?:lean|tilt) (?:it|this|that|the (?:rest|back|stand)) (?:back|further back)(?: (?:a )?(?:bit|little|more|some|further))*$|^make (?:it|the (?:rest|back|stand)) (?:lean back more|flatter|less upright)$/.test(s)) return { type: "resize", dim: "angle", dir: -1 };
+      if (/^(?:lean|tilt) (?:it|this|that|the (?:rest|back|stand)) forward(?: (?:a )?(?:bit|little|more|some))*$|^(?:make|stand) (?:it|the (?:rest|back|stand)) (?:more upright|steeper|up straighter|up)$/.test(s)) return { type: "resize", dim: "angle", dir: 1 };
+      const sized = [
+        ["lip(?: height)?", "lip"],
+        ["gap", "gap"],
+        ["base(?: leg)?(?: depth| length)?", "length"],
+        ["(?:back )?rest(?: height| length)?", "height"],
+        ["upright(?: leg)?(?: height| length)?", "height"],
+        ["(?:vertical|upright|standing) leg", "height"]
+      ];
+      const legs = new RegExp(`^${lead} (?:the |both |both the |its )?legs (?:to |at |be )?${N}(?: (?:long|tall|high))?(?: each)?$`).exec(s);
+      if (legs) return [{ type: "resize", dim: "length", value: Number(legs[1]) }, { type: "resize", dim: "height", value: Number(legs[1]) }];
+      for (const [word, dim] of sized) {
+        const m = sc.has(new RegExp(`^${lead} (?:the |its )?${word}\\b`)) ? new RegExp(`^${lead} (?:the |its )?${word} (?:to |at |be )?${N}(?: (?:deep|long|tall|high))?$`).exec(s) : null;
+        if (m) return { type: "resize", dim, value: Number(m[1]) };
+        const grow = new RegExp(`^make (?:the |its )?${word} (?:(?:a )?(?:bit|little|lot|much) )?(longer|deeper|taller|higher|bigger|wider|shorter|shallower|lower|smaller|narrower)$`).exec(s);
+        if (grow) return { type: "resize", dim, dir: /^(?:longer|deeper|taller|higher|bigger|wider)$/.test(grow[1]) ? 1 : -1 };
+      }
+      const free = new RegExp(`^${lead} (?:the )?parameter ([a-z][a-z0-9 ]*?) (?:to |at |be )${N}$`).exec(s) ?? new RegExp(`^${lead} (?:the )?([a-z][a-z0-9 ]*?) parameter (?:to |at |be )${N}$`).exec(s);
+      if (free) return { type: "param", name: free[1].trim().replace(/ /g, "_"), value: Number(free[2]) };
+      return null;
+    }
+  },
   // ------------------------------------------------------------ history
   {
     name: "history",
-    words: words("undo redo re do oops whoops no wait revert take back go roll jump rewind before right added adding step steps times start over scratch fresh clear everything part model new reset delete scrap wipe put bring last feature operation never mind nevermind", KIND_VOCAB),
+    words: words("undo redo re do oops whoops no wait revert take back go roll jump rewind before right added adding step steps times start over scratch fresh clear everything part model new reset delete scrap wipe put bring last feature operation never mind nevermind", "forget about cancel nope not thats is was wrong oh second next make create begin open add give end", KIND_VOCAB),
     run(s) {
-      if (/^(?:start over|start again|start from scratch|start fresh|clear everything|clear the (?:part|model)|new part|reset(?: everything| the (?:part|model))?|delete everything|scrap everything|scrap the part|wipe everything)$/.test(s)) {
+      if (/^scrap (?:that|it|this)(?: one| step)?$/.test(s)) return { type: "undo", n: 1 };
+      if (LENIENT && /^(?:forget (?:that|it|about it|about that)|cancel (?:that|it|that step|the last step)|nope|no not that|not that|thats wrong|that is wrong|that was wrong|no thats wrong|wrong|no no(?: no)*|oh no|back|go back 1|go back 1 step|back 1 step|1 step back|take it back)$/.test(s)) {
+        return { type: "undo", n: 1 };
+      }
+      if (/^(?:(?:start|make|create|begin|open|add|give me) )?(?:a |an )?(?:new|another|second|fresh|next) (?:part|one)$|^new$/.test(s) && (s !== "new" || LENIENT) && !/^(?:open )?(?:the )?next (?:part|one)$/.test(s)) {
+        return { hint: "What shall I start? Say start a plate 96 by 64, or a disc 40 across. This part stays on the shelf." };
+      }
+      if (/^(?:start over|start again|start from scratch|start fresh|clear everything|clear the (?:part|model)|reset(?: everything| the (?:part|model))?|delete everything|scrap everything|scrap the part|wipe everything)$/.test(s)) {
         return { type: "reset" };
       }
       const back = "(?:(?:go|roll|jump|rewind|take (?:it|me)) (?:back )?to|back to)";
@@ -37239,7 +37494,72 @@ var rules = [
         return Number.isInteger(n2) && n2 >= 1 ? { type: "redo", n: n2 } : null;
       }
       if (/^(?:put|bring) (?:it|that) back$|^undo the undo$/.test(s)) return { type: "redo", n: 1 };
+      if (/^(?:redo (?:all|everything|it all|all of it|all the steps)|(?:go|jump|skip) (?:forward )?to the end|forward to the end)$/.test(s)) return { type: "redo", n: 99 };
       return null;
+    }
+  },
+  // ------------------------------------------------------------ the parts shelf
+  {
+    name: "parts",
+    answers: true,
+    words: words(
+      "open reopen re go back to switch swap change show me load bring up return jump take move part parts next previous prev last other another earlier",
+      ORDINALS.join(" "),
+      "number what which do did i we have got made list all how many is are there so far delete remove trash discard bin throw away get rid of this that current my shelf on whats",
+      "one plate bracket lbracket disc stand still kept am"
+    ),
+    run(s) {
+      if (LENIENT && /^(?:the )?(?:next|next one)$/.test(s)) return { type: "part", op: "next" };
+      if (LENIENT && /^(?:the )?(?:previous|prev|previous one)$/.test(s)) return { type: "part", op: "prev" };
+      const one = new RegExp(`^(?:open|go to|go back to|back to|switch to|switch back to|take me to|take me back to|show me|bring up|return to|jump to) the (${ORDINALS.join("|")}|last|other) one$`).exec(s);
+      if (one && LENIENT) return one[1] === "other" ? { type: "part", op: "next" } : one[1] === "last" ? { type: "part", op: "prev" } : { type: "part", op: "open", n: ORDINALS.indexOf(one[1]) + 1 };
+      const kindName = /^(?:open|reopen|go to|go back to|back to|switch to|switch back to|take me to|take me back to|bring up|return to|jump to) the (plate|lbracket|bracket|disc|disk|stand)$/.exec(s);
+      if (kindName) return { type: "part", op: "open", kind: kindName[1] === "bracket" ? "lbracket" : kindName[1] === "disk" ? "disc" : kindName[1] };
+      if (/^(?:is|are) the other (?:one|part|parts|ones) still (?:there|here|kept)$|^(?:which|what) part (?:is (?:this|open)|am i (?:on|in))$|^(?:where|wheres) (?:is )?the other (?:one|part)$/.test(s)) return { type: "part", op: "list" };
+      if (!/\bparts?\b/.test(s)) return null;
+      const misheard = /^(?:delete|remove|trash|discard|bin|throw away|get rid of) (?:the )?part (to|too|won|for|tree)$/.exec(s);
+      if (misheard) return LENIENT ? { hint: `Delete part ${{ to: 2, too: 2, won: 1, for: 4, tree: 3 }[misheard[1]]}? Say delete part ${{ to: 2, too: 2, won: 1, for: 4, tree: 3 }[misheard[1]]}.` } : null;
+      const ord = new RegExp(`\\b(${ORDINALS.join("|")}) part\\b`).exec(s);
+      const said = new RegExp(`\\bpart (?:number )?${N}`).exec(s);
+      const n2 = said ? Number(said[1]) : ord ? ORDINALS.indexOf(ord[1]) + 1 : void 0;
+      const sane = n2 === void 0 || Number.isInteger(n2) && n2 >= 1 && n2 <= 99;
+      const which = String.raw`(?:part (?:number )?-?\d+(?:\.\d+)?|(?:${ORDINALS.join("|")}) part)`;
+      if (/^(?:(?:what|which) parts (?:do|did|have) (?:i|we)(?: got| have| made)?(?: so far)?|(?:show|list|give)(?: me)?(?: the| my| all(?: the| my| of the| of my)?)? parts(?: list)?|how many parts(?: do (?:i|we) have| are there| have (?:i|we) (?:got|made))?|parts list|list parts|whats on the shelf|what is on the shelf|show (?:me )?the shelf)$/.test(s) || LENIENT && /^(?:the |my |all )?parts$/.test(s)) {
+        return { type: "part", op: "list" };
+      }
+      if (/^(?:delete|remove|trash|discard|bin|throw away|get rid of) /.test(s)) {
+        if (new RegExp(`^(?:delete|remove|trash|discard|bin|throw away|get rid of) (?:this|that|the current|current|the) part$`).test(s)) return { type: "part", op: "delete" };
+        if (n2 !== void 0 && new RegExp(`^(?:delete|remove|trash|discard|bin|throw away|get rid of) (?:the )?${which}$`).test(s)) return sane ? { type: "part", op: "delete", n: n2 } : null;
+        return null;
+      }
+      if (/^(?:(?:go to|switch to|open|show(?: me)?|move to|jump to) )?(?:the )?(?:next|other) part$|^(?:switch|swap) parts$|^(?:change|switch|swap) to (?:the other|another) part$/.test(s)) return { type: "part", op: "next" };
+      if (/^(?:(?:go (?:back )?to|switch (?:back )?to|open|show(?: me)?|back to|jump to|return to) )?(?:the )?(?:previous|prev|last|earlier) part$|^go back a part$|^back 1 part$/.test(s)) return { type: "part", op: "prev" };
+      if (n2 !== void 0) {
+        const lead = "(?:open|reopen|re open|go to|go back to|back to|switch to|switch back to|swap to|change to|show(?: me)?|load|bring up|return to|jump to|take me to|take me back to)";
+        if (new RegExp(`^${lead} (?:the )?${which}$`).test(s) || LENIENT && new RegExp(`^(?:the )?${which}$`).test(s)) return sane ? { type: "part", op: "open", n: n2 } : null;
+        return null;
+      }
+      if (/^(?:open|go to|switch to|load) (?:a |another )?part$/.test(s)) return { hint: "Which part? Say open part 2, or what parts do I have." };
+      return null;
+    }
+  },
+  // ------------------------------------------------------------ again: the newest hole, slot, pocket or kit step once more
+  {
+    name: "repeat",
+    words: words("another one more same thing again do that it this repeat make add put place drop give time of those them ditto copy duplicate clone hole holes slot slots pocket pockets cutout window too as well also ones", WHERE_VOCAB),
+    run(s) {
+      if (LENIENT && /^(?:and )?(?:right )?(?:here|there)(?: too| as well| also| again)?$|^(?:and )?(?:also |again )(?:right )?here$/.test(s)) return { type: "repeat", where: { at: "pointer" } };
+      if (/^(?:copy|duplicate|clone) (?:that|it|this)(?: one)? (?:right )?(?:here|there)$|^(?:the )?same (?:hole|slot|pocket|cutout|window|one|thing) (?:right )?(?:here|there)(?: too| again)?$/.test(s)) return { type: "repeat", where: { at: "pointer" } };
+      const many = new RegExp(`^${N} more(?: (?:holes?|slots?|pockets?|of (?:those|them|these)|ones?))? (?:right )?(?:here|there)$`).exec(s);
+      if (many && Number(many[1]) > 1) return { hint: "One at a time: point at each spot and say another one here." };
+      const m = /^(?:(?:add|put|place|drop|make|give me) )?(another(?: one)?|1 more(?: of (?:those|them|these))?(?: one)?|another of (?:those|them|these)|(?:the )?same again|(?:the )?same thing again|same|(?:do|repeat|make) (?:that|it|this|the same(?: thing)?) again|again|1 more time|ditto)\b ?(.*)$/.exec(s);
+      if (!m) return null;
+      const sc = new Scan(m[2]);
+      const { where, explicit } = whereIn(sc);
+      if (sc.s && !known(sc.s, /* @__PURE__ */ new Set())) return null;
+      if (m[1] === "same" && !explicit) return null;
+      if (!explicit && !LENIENT) return null;
+      return explicit ? { type: "repeat", where } : { type: "repeat" };
     }
   },
   // ------------------------------------------------------------ selection
@@ -37342,7 +37662,7 @@ var rules = [
     name: "camera",
     words: words(
       "start begin spin spinning turntable rotate rotating show off give orbit stop hold still freeze zoom way out bit little lot more closer get further away fit screen view extents center recenter everything whole frame isolate reset camera",
-      "flip over turn upside down other underneath iso isometric home 3d perspective default plan birds eye underside above below look see go switch",
+      "flip over turn upside down other underneath iso isometric home 3d perspective default plan birds eye underside above below look see go switch so can",
       FACE_VOCAB,
       PART_VOCAB
     ),
@@ -37361,7 +37681,9 @@ var rules = [
       if (new RegExp(`^(?:flip|flip it|flip it over|flip over|flip it around|flip the ${part}(?: over| around)?|turn it over|turn it around|turn the ${part} (?:over|around)|turn it upside down|other side|show (?:me )?the other side|underneath)$`).test(s)) {
         return { type: "view", view: "flip" };
       }
-      const v = new RegExp(`^(show me |show |look at it from |look at |look from |view it from |view from |view |see it from |see |from |go to |switch to |give me )?(?:the |a )?(${VIEW_NAMES})( down)?( side)?( view| face)?$`).exec(s);
+      const see = new RegExp(`^(?:flip|turn|rotate|spin) (?:it|the ${part})(?: over| around)? so (?:i|we) can see (?:the )?(${VIEW_NAMES})(?: side| face)?$`).exec(s);
+      if (see) return { type: "view", view: VIEW_OF[see[1]] ?? "flip" };
+      const v = new RegExp(`^(show me |show |show me it from |show it from |show me from |show from |look at it from |look at |look from |view it from |view from |view |see it from |see |from |go to |switch to |give me )?(?:the |a )?(${VIEW_NAMES})( down)?( side)?( view| face)?$`).exec(s);
       if (!v) return null;
       const [, lead, name, down, side, noun] = v;
       const suffixed = !!(down || side || noun);
@@ -37413,14 +37735,31 @@ var rules = [
       "weigh weighs weight mass heavy grams gram kilograms kilos kg fit fits bed printer print build sheet stock too big large long wide tall thick",
       "thinnest smallest minimum min narrowest weakest thin wall walls section web spot point thickness bit weak holes volume bounding box overall size dimensions outer length width height",
       "describe summary summarize summarise info stats far",
+      "material kit using use am i steps step list done slots slot pockets pocket fillets chamfers hole size so which read set team in use",
       PART_VOCAB,
       MATERIAL_VOCAB
     ),
+    selfChecked: true,
     run(s) {
       const question = QUESTION.test(s) || /^(?:tell|check|give me|show me|measure|find)\b/.test(s);
+      const tail = /\b(?:weigh|weighs|weight|mass|heavy)\b.*?\b(?:in|if (?:it was|it were|its) made of) ((?!the |it\b|this\b|that\b)[a-z]+(?: [a-z]+)?)$/.exec(s);
+      if (tail && !findMaterial(tail[1]) && !/^(?:grams?|kilos?|kilograms?|kg|pounds?|lbs?|ounces?|oz|total)$/.test(tail[1]) && known(s.slice(0, tail.index + tail[0].length - tail[1].length), this.words)) {
+        const names = MATERIALS.map((m) => /^(?:pla|petg|abs)$/.test(m.key) ? m.key.toUpperCase() : m.key === "carbon" ? "carbon fibre" : m.key);
+        return { hint: `I do not know ${tail[1]}. I know ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.` };
+      }
+      if (/\b(?:weigh|weighs|weight|mass|heavy)\b.*\bin$/.test(s)) return { hint: "Weigh it in which material? Say how much does it weigh in aluminium." };
+      if (!known(s, this.words)) return null;
       const material = findMaterial(s)?.key;
       const part = `(?:${PART_NOUN})`;
       if (/\b(?:weigh|weighs|weight|mass|heavy)\b/.test(s)) return { type: "inspect", q: "mass", material };
+      if (/^(?:what|which) (?:is it|is this|is the (?:part|plate|bracket|disc)) made (?:of|out of|from)$|^(?:what|which) material (?:is (?:it|this|the part)|am i using|are we using|is set)$|^whats it made (?:of|out of|from)$/.test(s)) return { type: "inspect", q: "summary", about: "material" };
+      if (/^(?:what|which) kit (?:am i using|are we using|is (?:it|this|set|in use)|is the team using)$|^whats the kit$/.test(s)) return { type: "inspect", q: "summary", about: "kit" };
+      const stepQ = new RegExp(`^(?:what|whats|what is) (?:in )?step ${N}$|^(?:describe|tell me about) step ${N}$`).exec(s);
+      if (stepQ) return { type: "inspect", q: "summary", about: "step", step: Number(stepQ[1] ?? stepQ[2]) };
+      if (/^(?:how many steps(?: (?:is that|are there|have i done|have i made|do i have|so far))?|(?:list|show me|give me|read me|read out) (?:the |all the |my )?steps|what (?:have i|did i|have we) (?:done|made)(?: so far)?|what steps (?:are there|do i have|have i done))$/.test(s)) return { type: "inspect", q: "summary", about: "steps" };
+      const count = /^(?:how many|count(?: the)?|number of) (slots|pockets|fillets|chamfers|cutouts|windows)(?: are there| do i have| have i made| on it| on (?:it|the part))?$/.exec(s);
+      if (count) return { type: "inspect", q: "summary", about: "count", kind: /pocket|cutout|window/.test(count[1]) ? "pocket" : count[1].replace(/s$/, "") };
+      if (/^(?:what size is|how big is|what is the size of|whats the size of|what diameter is|how wide is) (?:that|this|the|the last) hole$/.test(s)) return { type: "inspect", q: "summary", about: "hole" };
       if (/\bfits?\b/.test(s) && (question || /\b(?:bed|printer|build plate|sheet|stock)\b/.test(s)) || /\btoo (?:big|large|long|wide|tall) for\b/.test(s) || /^print (?:it|this|that|the part) on\b/.test(s)) {
         const sc = new Scan(s);
         const nums = sc.dims() ?? sc.nums();
@@ -37463,24 +37802,32 @@ var rules = [
   // ------------------------------------------------------------ delete
   {
     name: "delete",
-    words: words("delete remove drop get rid kill erase lose take out away ditch", TARGET_VOCAB),
+    words: words("delete remove drop get rid kill erase lose take out away ditch bin trash", TARGET_VOCAB),
     run(s) {
-      const del = /^(delete|remove|erase|drop|get rid of|kill|lose|take out|take away|ditch) (.+)$/.exec(s);
+      const wrapped = /^take (.+?) (?:out|away)$/.exec(s);
+      const del = wrapped ? [s, "take out", wrapped[1]] : /^(delete|remove|erase|drop|get rid of|kill|lose|take out|take away|ditch|bin|trash) (.+)$/.exec(s);
       if (!del || /\b(?:here|there)\b/.test(s)) return null;
       const t = targetIn(new Scan(del[2]));
       if (!t) return null;
-      if (vague(t) && !/^(?:delete|remove|erase)$/.test(del[1]) && !/\b(?:last|latest|previous|recent)\b/.test(del[2])) return null;
+      const plain = /^(?:delete|remove|erase|get rid of|take out|take away)$/.test(del[1]) || LENIENT && /^(?:kill|lose|ditch|drop|bin|trash)$/.test(del[1]);
+      if (vague(t) && !plain && !/\b(?:last|latest|previous|recent)\b/.test(del[2])) return null;
       return { type: "delete", target: t };
     }
   },
   // ------------------------------------------------------------ move
   {
     name: "move",
-    words: words("move shift nudge slide bump scoot over towards toward", DIRECTION.replace(/\|/g, " "), TARGET_VOCAB),
+    words: words("move shift nudge slide bump scoot over towards toward bring put here there not no spot place where im am pointing under cursor mouse pointer", DIRECTION.replace(/\|/g, " "), TARGET_VOCAB),
     run(s) {
-      const mv = /^(?:move|shift|nudge|slide|bump|scoot) (.+)$/.exec(s);
-      if (!mv) return null;
-      const sc = new Scan(mv[1]);
+      if (/^(?:no )?not (?:there|that spot|that place) (?:(?:put it |move it )?(?:over )?(?:here|this spot))$/.test(s)) return { type: "move", target: { by: "last" }, dir: "right", dist: 0, to: { at: "pointer" } };
+      const mv = /^(?:move|shift|slide) (.+?) (?:right )?(?:here|over here|to here|to this spot|where (?:im|i am) pointing|under the (?:cursor|mouse|pointer))$/.exec(s);
+      if (mv && /^(?:that|this|it|the|those|these|step)\b/.test(mv[1])) {
+        const t = targetIn(new Scan(mv[1]));
+        if (t && (!vague(t) || LENIENT)) return { type: "move", target: t.by === "pointer" ? t.kind ? { by: "kind", kind: t.kind } : { by: "last" } : t, dir: "right", dist: 0, to: { at: "pointer" } };
+      }
+      const mv2 = /^(?:move|shift|nudge|slide|bump|scoot) (.+)$/.exec(s);
+      if (!mv2) return null;
+      const sc = new Scan(mv2[1]);
       const named = targetIn(sc);
       const target = named ?? { by: "last" };
       const toward = "(?:over )?(?:to the |towards? the )?";
@@ -37495,7 +37842,9 @@ var rules = [
         steps.push({ type: "move", target, dir, dist });
       }
       if (steps.length) return steps;
-      if (!named || vague(named)) return null;
+      if (!named || vague(named)) {
+        return LENIENT && named && sc.has(new RegExp(`\\b(?:${DIRECTION})\\b`)) ? { hint: "Move it how far? Say move it 5 left." } : null;
+      }
       return { hint: sc.has(new RegExp(`\\b(?:${DIRECTION})\\b`)) ? "Move it how far?" : "Move it which way?" };
     }
   },
@@ -37504,7 +37853,8 @@ var rules = [
     name: "resize",
     words: words(
       "make set change resize stretch adjust increase decrease reduce raise lower bump up add take off lengthen shorten widen narrow thicken thin down base whole more less should be is",
-      "long wide thick tall high across diameter length width thickness height",
+      "long wide thick tall high across diameter length width thickness height get out thing times as double halve half triple",
+      DEGREE_VOCAB,
       COMPARE.replace(/\|/g, " "),
       PART_VOCAB
     ),
@@ -37514,6 +37864,35 @@ var rules = [
       const dimName = "length|width|thickness|height";
       const out = [];
       const sc = new Scan(s);
+      const grow = new RegExp(`^(?:(?:make|get) (${base}) )?(${DEGREE} )?(?:more |even )?(${COMPARE})$`).exec(s);
+      if (grow) {
+        const [, subject, degree, word] = grow;
+        const allowed = subject ? /thicker|thinner/.test(word) || /^the /.test(subject) || LENIENT : LENIENT && !/higher|lower/.test(word);
+        if (!allowed) return null;
+        const out2 = { type: "resize", dim: dimOf(word), dir: /shorter|narrower|thinner|lower/.test(word) ? -1 : 1 };
+        return degree && BIG_DEGREE.test(degree) ? { ...out2, big: true } : out2;
+      }
+      const times = new RegExp(`^(?:make |get )?(?:${base} )?(${N} times|half) as (thick|long|wide|tall|high)$`).exec(s) ?? new RegExp(`^(double|halve|half|triple) (?:the |its )?(thickness|length|width|height)$`).exec(s);
+      if (times) {
+        const k = /half|halve/.test(times[1]) ? 0.5 : times[1] === "double" ? 2 : times[1] === "triple" ? 3 : Number(new RegExp(N).exec(times[1])?.[1]);
+        const word = times[times.length - 1];
+        if (!(k > 0) || k > 10) return null;
+        return { type: "resize", dim: dimOf(word), times: k };
+      }
+      const verbDir = new RegExp(`^(lengthen|shorten|widen|narrow|thicken|thin)(?: (${base}))?(?: out| down| up)?(?: ${DEGREE})?$`).exec(s);
+      if (verbDir) {
+        const [, verb2, subject] = verbDir;
+        if (!/thick|thin/.test(verb2) && !(subject && /^the /.test(subject)) && !LENIENT) return null;
+        if (verb2 === "thin" && !subject) return null;
+        const dim = /lengthen|shorten/.test(verb2) ? "length" : /widen|narrow/.test(verb2) ? "width" : "thickness";
+        return { type: "resize", dim, dir: /shorten|narrow|thin$/.test(verb2) ? -1 : 1, ...BIG_DEGREE.test(s) ? { big: true } : {} };
+      }
+      const dimDir = new RegExp(`^(increase|decrease|reduce|raise|lower|bump up|bump) (?:the |its )?(${dimName})(?: of the (?:${PART_NOUN}))?(?: ${DEGREE})?$`).exec(s);
+      if (dimDir) return { type: "resize", dim: dimOf(dimDir[2]), dir: /decrease|reduce|lower/.test(dimDir[1]) ? -1 : 1, ...BIG_DEGREE.test(s) ? { big: true } : {} };
+      if (LENIENT) {
+        const ask = new RegExp(`^(?:change|set|adjust|make|resize) (?:the |its )?(${dimName})(?: of the (?:${PART_NOUN}))?$`).exec(s);
+        if (ask) return { hint: `What ${ask[1]}? Say change the ${ask[1]} to 5.` };
+      }
       for (; ; ) {
         const a = sc.cut(new RegExp(`${N}(?: more| less)? (${COMPARE})\\b`));
         const b = a ? null : sc.cut(new RegExp(`\\b(${COMPARE}) by ${N}`));
@@ -37545,6 +37924,11 @@ var rules = [
         if (!a && !b) break;
         out.push({ type: "resize", dim: dimOf(a ? a[2] : b[1]), value: Number(a ? a[1] : b[2]) });
       }
+      const extra = sc.nums();
+      if (out.length === 1 && extra.length && out[0].type === "resize" && out[0].value !== void 0) {
+        const said = out[0].value;
+        return { hint: `I heard ${num(said, 2)} and ${num(extra[0], 2)}. Say the ${out[0].dim} again with one number, like change the ${out[0].dim} to ${num(extra[0], 2)}.` };
+      }
       const named = new RegExp(`^(?:make|set|change|resize) the (${PART_NOUN}|base) `).exec(s);
       const d = !out.length && named ? sc.dims() : void 0;
       if (d) {
@@ -37560,13 +37944,58 @@ var rules = [
   {
     name: "edit",
     words: words(
-      "make set change update edit adjust increase decrease reduce bump up should be is corner",
+      "make set change update edit adjust increase decrease reduce bump up should be is corner corners center middle",
+      "countersink counterbore tapped threaded clearance close fit plain turn switch into ones",
       "radius diameter depth distance length width spacing pitch count size height inset angle rows columns",
-      "bigger larger smaller wider narrower longer shorter deeper shallower tighter looser taller thicker thinner higher lower more less deep long wide tall across",
+      "bigger larger smaller wider narrower longer shorter deeper shallower tighter looser taller thicker thinner higher lower more less deep long wide tall across get",
+      DEGREE_VOCAB,
       TARGET_VOCAB,
       SPEC
     ),
     run(s) {
+      const big = BIG_DEGREE.test(s) ? { big: true } : {};
+      const bare = new RegExp(`^(?:${DEGREE} )?(?:more |even )?(bigger|larger|smaller|deeper|shallower)$`).exec(s);
+      if (bare) return LENIENT ? { type: "edit", target: { by: "last" }, .../deeper|shallower/.test(bare[1]) ? { param: "depth" } : {}, dir: /smaller|shallower/.test(bare[1]) ? -1 : 1, ...big } : null;
+      const head = /^(?:make|change|turn|switch) (.+?) (?:in)?to (?:an? )?(countersink|counterbore|tapped|threaded|clearance|close fit|plain)(?: holes?| fit| ones?)?$|^(?:make|change|turn) (.+?) (countersink|counterbore|tapped|threaded|clearance|close fit|plain)(?: holes?| fit| ones?)?$/.exec(s);
+      if (head) {
+        const what = head[1] ?? head[3];
+        const to = head[2] ?? head[4];
+        const sc2 = new Scan(what);
+        sc2.cut(/\b(?:tapped|threaded|clearance|countersink|counterbore|plain)\b/);
+        const t = targetIn(sc2) ?? (/\b(?:them|all|those|these)\b/.test(what) ? { by: "kind", kind: "hole", all: true } : void 0);
+        if (t && (t.by !== "kind" || t.kind === "hole") && !(t.by === "pointer" && t.kind && t.kind !== "hole")) {
+          const target2 = t;
+          if (to === "countersink") return { type: "edit", target: target2, csink: true };
+          if (to === "counterbore") return { type: "edit", target: target2, cbore: true };
+          if (to === "plain") return { type: "edit", target: target2, csink: false, cbore: false };
+          return { type: "edit", target: target2, fit: to === "tapped" || to === "threaded" ? "tap" : to === "close fit" ? "close" : "clearance" };
+        }
+      }
+      const headSize = new RegExp(`^(?:make|set|change) (?:the |that |this )?(counterbore|countersink)(?: on (?:the |that |this )?hole)? (?:to |at |be )?(?:${N} (deep|across|wide|diameter)|(depth|diameter|width) (?:to |at |be )?${N})$`).exec(s);
+      if (headSize) {
+        const deep2 = (headSize[3] ?? headSize[4]) === "deep" || (headSize[3] ?? headSize[4]) === "depth";
+        return { type: "edit", target: { by: "kind", kind: "hole" }, param: `${headSize[1]} ${deep2 ? "depth" : "diameter"}`, value: Number(headSize[2] ?? headSize[5]) };
+      }
+      const headDir = new RegExp(`^make (?:the |that |this )?(counterbore|countersink) (?:${DEGREE} )?(?:more |even )?(deeper|shallower|bigger|smaller|wider|narrower)$`).exec(s);
+      if (headDir) return { type: "edit", target: { by: "kind", kind: "hole" }, param: `${headDir[1]} ${/deeper|shallower/.test(headDir[2]) ? "depth" : "diameter"}`, dir: /shallower|smaller|narrower/.test(headDir[2]) ? -1 : 1, ...big };
+      const pocketCorners = new RegExp(`^(?:make|set|change) (?:the |that |this )?(?:pocket|cutout|window)(?: corner)?(?:s)? (?:corners? )?(?:radius )?(?:to |at |be )?${N}$`).exec(s);
+      if (pocketCorners && /\bcorners?\b|\bradius\b/.test(s)) return { type: "edit", target: { by: "kind", kind: "pocket" }, param: "radius", value: Number(pocketCorners[1]) };
+      const grow = new RegExp(`^(?:make|get) (.+?) (?:${DEGREE} )?(?:more |even )?(${EDIT_DIR})$`).exec(s);
+      if (grow && !/\d/.test(grow[1]) && !new RegExp(`\\b(?:${EDIT_DIR})\\b`).test(grow[1])) {
+        const sc2 = new Scan(grow[1].replace(/\b(?:center|centre|middle)\b/, " ").replace(/\s+/g, " ").trim());
+        let param2 = sc2.cut(/\b(radius|diameter|depth|length|width|spacing|pitch|height|inset|angle)\b/)?.[1];
+        sc2.cut(/\bsize\b/);
+        let target2 = targetIn(sc2);
+        if (!target2 && param2) {
+          target2 = /spacing|pitch/.test(param2) ? { by: "kind", kind: "pattern" } : param2 === "radius" ? { by: "kind", kind: "fillet" } : param2 === "diameter" || param2 === "inset" ? { by: "kind", kind: "hole" } : { by: "last" };
+        }
+        if (!target2) return null;
+        if (vague(target2) && !param2 && !LENIENT) return null;
+        const word2 = grow[2];
+        param2 ??= /wider|narrower/.test(word2) ? "width" : /longer|shorter/.test(word2) ? "length" : /deeper|shallower/.test(word2) ? "depth" : void 0;
+        const dir = /smaller|narrower|shorter|shallower|tighter|thinner|lower/.test(word2) ? -1 : 1;
+        return param2 ? { type: "edit", target: target2, param: param2, dir, ...big } : { type: "edit", target: target2, dir, ...big };
+      }
       if (!EDIT_LEAD.test(s) && !/^(?:step|feature) \d+ (?:to|should be|is)\b/.test(s)) return null;
       if (/\d by -?\d/.test(s)) return null;
       const sc = new Scan(s);
@@ -37584,6 +38013,7 @@ var rules = [
       if (!target && param) {
         target = /spacing|pitch|rows|columns|count/.test(param) ? { by: "kind", kind: "pattern" } : param === "radius" ? { by: "kind", kind: "fillet" } : param === "diameter" || param === "inset" ? { by: "kind", kind: "hole" } : { by: "last" };
       }
+      if (!target && spec.key && /\b(?:them|all|those|these|every)\b/.test(sc.s)) target = { by: "kind", kind: "hole", all: true };
       if (!target) return null;
       if (spec.key) return { type: "edit", target, param, spec: spec.key };
       const word = cmp?.[2] ?? by?.[1];
@@ -37606,12 +38036,16 @@ var rules = [
       "plate sheet panel blank base baseplate rectangle slab block bar disc disk circular round circle lbracket bracket square",
       "long wide thick tall high length width thickness height thk diameter dia across radius plus having has clearance mounting bolt screw corner corners holes hole rounded filleted radiused",
       "edge edges side sides inset away back inward",
+      "part one second third next do legs leg lengths as like",
       SPEC
     ),
     run(s) {
+      s = s.replace(/^(?:(?:start|make|do|create|begin|add) )?(?:an? )?(?:new|second|third|another|next) (?:part|one)(?: (?:as|with|like))? (?=(?:an? |the )?(?:\d|lbracket|bracket|plate|disc|disk|sheet|panel))/, "new ");
+      if (/^new \d/.test(s) && /\d by \d/.test(s)) s = s.replace(/^new /, "new plate ");
+      s = s.replace(new RegExp(`(${N} by ${N}) (?:legs?|leg lengths?)\\b`), "$1");
       const shape = /\blbracket\b|\bbrackets?\b/.test(s) ? "lbracket" : /\b(?:disc|disk|circular plate|round plate|circle plate)\b/.test(s) ? "disc" : /\b(?:plate|sheet|panel|blank|base ?plate|rectangle|slab|block|bar)\b/.test(s) ? "plate" : null;
       if (!shape) return null;
-      const leadsWithShape = /^(?:a |an |new |another |\d[\d. by]*)?(?:lbracket|bracket|plate|sheet|panel|disc|disk|base ?plate|round plate|circular plate|blank|slab|block|bar)\b/.test(s);
+      const leadsWithShape = /^(?:a |an |new |another )?(?:\d[\d. by]*)?(?:lbracket|bracket|plate|sheet|panel|disc|disk|base ?plate|round plate|circular plate|blank|slab|block|bar)\b/.test(s);
       if (!CREATE_VERB.test(s) && !(leadsWithShape && /\d/.test(s))) return null;
       const sc = new Scan(s);
       const rounded = sc.cut(new RegExp(`\\b(?:with|and|plus) (?:${N} )?(?:radius )?(?:rounded|filleted|radiused) corners(?: (?:of |at |radius )?${N})?`));
@@ -37657,6 +38091,11 @@ var rules = [
       }
       let l = length ?? d?.[0];
       let w = width ?? d?.[1];
+      if (height !== void 0) {
+        if (length === void 0 && width !== void 0 && !d) [l, w] = [width, height];
+        else if (width === void 0 && !d) w = height;
+        else return { hint: "Which size is which? Say a plate 96 by 64, 3 thick." };
+      }
       if (!d && l === void 0 && w === void 0 && rest.length >= 2) {
         l = rest.shift();
         w = rest.shift();
@@ -37670,7 +38109,7 @@ var rules = [
     name: "pattern",
     words: words(
       "pattern array repeat duplicate copy replicate make linear circular circle radial polar ring bolt around center times copies instances places across row rows column columns down up vertical vertically horizontal horizontally x y along tall wide",
-      "spacing pitch apart centers spaced gap grid",
+      "spacing pitch apart centers spaced gap grid middle",
       TARGET_VOCAB
     ),
     run(s) {
@@ -37678,7 +38117,7 @@ var rules = [
       const noun = /\b(?:pattern|array)\b/.test(s) && /\d by \d|\d (?:times|copies)\b/.test(s) && !/\b(?:kit|gobilda|rev|tetrix|nema\d*|hole pattern|hole grid|mounting grid|bolt pattern)\b/.test(s);
       if (!verb && !noun) return null;
       const prompts = !verb || !/^(?:repeat|duplicate|copy|replicate)$/.test(verb[1]);
-      const sc = new Scan(s);
+      const sc = new Scan(s.replace(new RegExp(`(${N} by ${N}) by (?=${N} by ${N})`), "$1 at ").replace(/\bmiddle\b/g, "center"));
       const step = sc.cut(new RegExp(`\\b(?:step|feature) ${N}`));
       const nth = nthIn(sc);
       const kind = /\bslots?\b/.test(s) ? "slot" : /\bpockets?\b|\bcutouts?\b/.test(s) ? "pocket" : /\bholes?\b/.test(s) ? "hole" : void 0;
@@ -37736,24 +38175,27 @@ var rules = [
   {
     name: "slot",
     selfChecked: true,
-    words: words("cut drill slot slots long length wide width deep depth deg rotated angled vertical vertically upright horizontal horizontally up down north south lengthwise along", ADD_VOCAB, WHERE_VOCAB, SPEC),
+    words: words("cut drill slot slots long length wide width deep depth deg rotated turned tilted angle angled vertical vertically upright horizontal horizontally up down north south lengthwise along", ADD_VOCAB, WHERE_VOCAB, SPEC),
     run(s) {
       if (!/\bslots?\b/.test(s)) return null;
       const sc = new Scan(s);
       const face = placedOn(sc);
+      const size = sizeIn(sc);
       if (!known(sc.s, this.words)) return null;
       const spec = sc.spec();
       if (spec.unknown) return { hint: unknownSize(spec.unknown) };
       const { where, explicit } = whereIn(sc);
       const depth = sc.named("deep|depth");
-      const angM = sc.cut(new RegExp(`(?:at |rotated |angled (?:at )?)?${N} deg\\b`));
-      const ang = angM ? Number(angM[1]) : /\b(?:vertical|vertically|upright|up and down|north south|along y)\b/.test(s) ? 90 : 0;
+      const angM = sc.cut(new RegExp(`(?:at |rotated |turned |angled (?:at )?)?${N} deg\\b`)) ?? sc.cut(new RegExp(`\\b(?:rotated|turned|angled|tilted)(?: by| at| to)? ${N}\\b|\\bat an angle of ${N}\\b|\\bat ${N} to the (?:side|edge)\\b`));
+      const angVal = angM ? Number(angM.slice(1).find((g) => g !== void 0)) : void 0;
+      const ang = angVal !== void 0 ? angVal : /\b(?:vertical|vertically|upright|up and down|north south|along y)\b/.test(s) ? 90 : 0;
       const len = sc.named("long|length");
       const wid = sc.named("wide|width") ?? (spec.key ? METRIC[spec.key].clearance : void 0);
       const d = sc.dims();
       const rest = sc.nums();
-      if (!explicit && !d && !rest.length && len === void 0 && wid === void 0 && !asksToAdd(s)) return null;
-      const slot = { type: "slot", len: len ?? d?.[0] ?? rest[0], wid: wid ?? d?.[1] ?? (len === void 0 ? rest[1] : rest[0]), ang, depth, where };
+      if (!explicit && !d && !rest.length && len === void 0 && wid === void 0 && !size && !asksToAdd(s)) return null;
+      const table = size ? SIZE_WORDS[size].slot : void 0;
+      const slot = { type: "slot", len: len ?? d?.[0] ?? rest[0] ?? table?.[0], wid: wid ?? d?.[1] ?? (len === void 0 ? rest[1] : rest[0]) ?? table?.[1], ang, depth, where };
       return face ? { ...slot, face } : slot;
     }
   },
@@ -37761,7 +38203,7 @@ var rules = [
   {
     name: "pocket",
     selfChecked: true,
-    words: words("cut out pocket pockets cutout window recess rectangular rectangle opening notch square deep depth radius way wide width long length tall high height hole", ADD_VOCAB, WHERE_VOCAB),
+    words: words("cut out pocket pockets cutout window recess rectangular rectangle opening notch square deep depth radius way wide width long length tall high height hole rounded round lightening lightning weight saving", ADD_VOCAB, WHERE_VOCAB),
     run(s) {
       const through = /\b(?:cutout|cut out|window|through|opening|rectangular hole)\b/.test(s);
       const named = /\b(?:pockets?|cutout|cut out|window|rectangular (?:hole|cut|opening)|opening|notch)\b/.test(s);
@@ -37769,20 +38211,23 @@ var rules = [
       if (!named && !recess) return null;
       const sc = new Scan(s);
       const face = placedOn(sc);
+      const size = sizeIn(sc);
       if (!known(sc.s, this.words)) return null;
+      const cornerR = sc.cut(new RegExp(`\\b(?:with |and )?${N} (?:radius |rounded |round )?corners\\b|\\b(?:with |and )?(?:rounded |round )?corners (?:of |radius )?${N}`));
       const { where, explicit } = whereIn(sc);
       const depth = sc.named("deep|depth");
-      const r = sc.named("corner radius|radius corners|radius");
-      const w = sc.named("wide|width|long|length");
-      const h = sc.named("tall|high|height");
       const sq = sc.cut(new RegExp(`${N} square\\b|\\bsquare ${N}`));
       const d = sq ? [Number(sq[1] ?? sq[2]), Number(sq[1] ?? sq[2])] : sc.dims();
+      const r = cornerR ? Number(cornerR[1] ?? cornerR[2]) : sc.named("corner radius|radius corners|radius");
+      const w = sc.named("wide|width|long|length");
+      const h = sc.named("tall|high|height");
       const rest = sc.nums();
-      if (!explicit && !d && !rest.length && w === void 0 && !asksToAdd(s)) return null;
+      if (!explicit && !d && !rest.length && w === void 0 && !size && !asksToAdd(s)) return null;
+      const table = size ? SIZE_WORDS[size].pocket : void 0;
       const pocket = {
         type: "pocket",
-        w: w ?? d?.[0] ?? rest[0],
-        h: h ?? d?.[1] ?? rest[1] ?? rest[0] ?? w,
+        w: w ?? d?.[0] ?? rest[0] ?? table?.[0],
+        h: h ?? d?.[1] ?? rest[1] ?? rest[0] ?? w ?? table?.[1],
         depth: depth ?? d?.[2] ?? (through ? 0 : void 0),
         r,
         where
@@ -37793,8 +38238,11 @@ var rules = [
   // ------------------------------------------------------------ fillet / chamfer
   {
     name: "fillet and chamfer",
-    words: words("fillet fillets round off over out radius rad chamfer chamfers break deburr edge edges corner corners vertical upright top bottom hole holes everything everywhere whole part entire selected selection deg outer outside outline perimeter too", ADD_VOCAB),
+    words: words("fillet fillets round off over out radius rad chamfer chamfers break deburr edge edges corner corners vertical upright top bottom hole holes everything everywhere whole part entire selected selection deg outer outside outline perimeter too rounder rounded soften softer more some", DEGREE_VOCAB, ADD_VOCAB),
     run(s) {
+      if (new RegExp(`^(?:round|round off|soften) (?:the |all the |all 4 )?corners(?: off)?(?: ${DEGREE}| more| some)?$|^make (?:the |all the )?corners (?:${DEGREE} )?(?:more )?(?:rounder|round|rounded|softer)$`).test(s)) {
+        return { type: "fillet", r: 0, edges: "vertical", auto: true };
+      }
       const isFillet = /\bfillets?\b|\bround (?:off |over |out )?(?:these|this|the|all|those|that|it|every|them)\b|\bradius (?:these|this|the|all|those)\b/.test(s);
       const breaks = /\bbreak (?:these |this |the |all |all the |those |every )?edges?\b|\bdeburr\b/.test(s);
       const isChamfer = /\bchamfers?\b/.test(s) || breaks;
@@ -37821,14 +38269,16 @@ var rules = [
   {
     name: "hole",
     selfChecked: true,
-    words: words("drill bore poke punch get hole holes counterbore countersink tap tapped tapping threaded thread close fit tight snug clearance mounting bolt screw screws blind deep depth diameter dia wide across size circle pitch pcd", ADD_VOCAB, WHERE_VOCAB, SPEC),
+    words: words("drill bore poke punch get hole holes counterbore countersink tap tapped tapping threaded thread close fit tight snug clearance mounting bolt screw screws blind deep depth diameter dia wide across size circle pitch pcd base upright leg next", ADD_VOCAB, WHERE_VOCAB, SPEC),
     run(s) {
       if (!/\bholes?\b|\bdrill\b|\bbore\b|\bcounterbore\b|\bcountersink\b/.test(s)) return null;
       const sc = new Scan(s);
       const face = placedOn(sc);
+      const size = sizeIn(sc);
       if (!known(sc.s, this.words)) return null;
-      const spec = sc.spec();
-      if (spec.unknown) return { hint: unknownSize(spec.unknown) };
+      const said = sc.spec();
+      if (said.unknown) return { hint: unknownSize(said.unknown) };
+      const spec = { key: said.key ?? (size && !sc.nums().length ? SIZE_WORDS[size].hole : void 0) };
       const fit = /\btapp?(?:ed|ing)?\b|\bthreaded\b|\bthread\b/.test(s) ? "tap" : /\bclose fit\b|\btight\b|\bsnug\b/.test(s) ? "close" : void 0;
       const cbore = /\bcounterbore\b/.test(s) || void 0;
       const csink = /\bcountersink\b/.test(s) || void 0;
@@ -37853,7 +38303,12 @@ var rules = [
         const ringCmd = { type: "hole", spec: spec.key, dia: ringHole, fit, cbore, csink, depth: ringDepth, where: explicit ? where : { at: "center" }, circle: { n: n2, dia: ringDia } };
         return face ? { ...ringCmd, face } : ringCmd;
       }
-      if (count && Number(count[1]) !== 4) return null;
+      if (count && Number(count[1]) !== 4) {
+        const n2 = Number(count[1]);
+        return LENIENT && Number.isInteger(n2) && n2 >= 2 && n2 <= 12 ? { hint: `Where should the ${n2} holes go? Point at each spot and say hole here${spec.key ? `, ${spec.key}` : ""}, once for each.` } : null;
+      }
+      const leg = /\b(?:on|in|into|through) the (base|upright|leg)\b/.exec(s);
+      if (leg && !explicit) return { hint: `Point at the spot on the ${leg[1]} and say hole here${spec.key ? `, ${spec.key}` : ""}.` };
       const corners = !explicit && !!count;
       if (/\bholes\b/.test(s) && !corners && where.at !== "corners") return null;
       const w = corners ? { at: "corners", inset: insetIn(sc) } : where;
@@ -37921,7 +38376,9 @@ var CLAUSE_START = words(
   "start make create new build begin give add put place drill bore fillet chamfer round radius break deburr extrude pull push raise lower cut sink extend",
   "pattern array repeat duplicate copy export save download send share show hide toggle turn display undo redo revert oops delete remove erase move shift nudge slide",
   "change set update edit adjust increase decrease reduce lengthen shorten widen thicken top bottom front back rear left right side iso isometric flip zoom spin stop section slice rotate orbit tilt lay stand",
-  "slot hole holes pocket cutout notch how what whats will does is where wheres select deselect clear go use switch reset isolate fit center wireframe xray shaded look view from plate disc lbracket bracket i we"
+  "slot hole holes pocket cutout notch how what whats will does is where wheres select deselect clear go use switch reset isolate fit center wireframe xray shaded look view from plate disc lbracket bracket i we",
+  "one same again open next previous get take scrap thicker thinner longer shorter wider narrower bigger smaller",
+  "check fix repair lean tilt list run"
 );
 var MAX_CLAUSES = 12;
 function startsClause(s) {
@@ -37969,20 +38426,158 @@ function segments(marked) {
 var NOTHING = (normalized, hint) => hint ? { ok: false, commands: [], normalized, hint } : { ok: false, commands: [], normalized };
 var CORRECTION = new RegExp(`^(.*\\d.*?) (?:no|nope|sorry|wait|i mean|i meant)(?: (?:no|sorry|i mean|i meant))* ${N}(?: mil| mm| millimetres| millimeters)?$`);
 var BARE_CORRECTION = new RegExp(`^(?:no|nope|sorry|actually|wait|i mean|i meant|make that|no make that|no make it)(?: (?:no|sorry|actually|i mean|i meant|make that|make it))* ${N}(?: mil| mm| millimetres| millimeters)?$`);
-function parse3(raw) {
+var MISHEARD = [
+  // "startup plate", "start up a plate", "star a plate"
+  [/\bstart ?up(?: an?)?\b(?= (?:new )?(?:plate|plates|disc|disk|lbracket|l bracket|bracket|sheet|panel)\b)/g, "start a"],
+  [/\b(?:star|stark|stat|starter|started) (an?|the|new)\b(?= (?:new )?(?:plate|disc|disk|l bracket|bracket|sheet|panel)\b)/g, "start $1"],
+  [/\b(?:plates|played a|plated)\b(?= \d| (?:of )?(?:about |around )?\d)/g, "plate"],
+  [/\b(?:hear|hare|ear|heer)\b/g, "here"],
+  [/\b(?:park|pot|pat|parked|pard|bart)\b(?= (?:won|one|to|too|two|tree|three|for|four|\d)\b)/g, "part"],
+  [/\b(?:the |a )?part (?:won|one)\b/g, "part 1"],
+  [/\bpart (?:to|too)\b/g, "part 2"],
+  [/\bpart (?:tree|free)\b/g, "part 3"],
+  [/\bpart (?:for|fore)\b/g, "part 4"],
+  [/\blist the part\b/g, "list the parts"],
+  [/\b(?:eye ?so|i so|eyes so|ice oh|i saw|aiso)\b(?= view\b|$)/g, "iso"],
+  [/\bcounter ?(?:boar|bor|bar|boa|boor|bore?d?|bought|board?s?)\b/g, "counterbore"],
+  [/\bcounter ?(?:sync|sank|sunken|think|stink|zinc)\b/g, "countersink"],
+  [/\b(?:shampoo|shampoos|champion|chamfur|shamfur|champagne|jam for|sham for)\b/g, "chamfer"],
+  [/\b(?:fillip|phillip|philip|fill up|fill it up)\b(?= (?:the|these|this|those|all|every|it)\b)/g, "fillet"],
+  [/(\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)) (?:fig|fick|fik|thing|think|tick|sick|thic|thik|fit)\b(?= *(?:[,.!?]|$))/g, "$1 thick"],
+  [/\bstep ?files?\b|\bstepfile\b|\bstep fly\b/g, "step"],
+  [/\b(?:s t l|sdl|stl file|s tl|st l)\b/g, "stl"],
+  [/\b(?:nemo|nima|neema|emma|nema) ?(?:17|seventeen)\b/g, "nema 17"],
+  [/\bstepper (?:motor )?mount\b/g, "nema 17 mount"],
+  [/\b(?:to|too|two) (?:buy|bye|bi|by) (?:to|too|two)\b/g, "2 by 2"],
+  [/\b(?:for|fore|four) (?:buy|bye|bi|by) (?:for|fore|four)\b/g, "4 by 4"],
+  [/\b(?:to|too) (?:buy|bye|bi|by)\b(?= \d)/g, "2 by"],
+  [/\bwhole\b/g, "hole"],
+  [/\bholds\b(?= (?:in|on|at)\b)/g, "holes"],
+  [/\b(?:pocket|pockets|socket|rocket) (?=(?:here|there|in the|on the)\b)/g, "pocket "],
+  [/\b(?:the )?(?:thickness|length|width|height) (?:to|too|two) (?=\d)/g, (m) => m.replace(/ (?:to|too|two) $/, " to ")]
+];
+var DROPPED = [
+  [/\b((?:tapped|threaded|counterbored|counterbore|countersunk|countersink|clearance) m\d+(?:\.\d+)?|m\d+(?:\.\d+)? (?:tapped|clearance|counterbored|countersunk))\b(?! holes?\b)(?=.*\b(?:here|there|center|centre|middle|corners?)\b)/g, "$1 hole"],
+  [/^((?:an? |the )?m\d+(?:\.\d+)?)(?! holes?\b)(?= (?:here|there|in the|on the|at)\b)/g, "$1 hole"]
+];
+var VOCAB;
+function vocab() {
+  if (VOCAB) return VOCAB;
+  VOCAB = /* @__PURE__ */ new Set([...BASE, ...CLAUSE_START]);
+  for (const r of rules) for (const w of r.words) VOCAB.add(w);
+  for (const w of "here there please thanks part parts plate disc lbracket iso view hole holes".split(" ")) VOCAB.add(w);
+  return VOCAB;
+}
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const keep = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = keep;
+    }
+  }
+  return row[b.length];
+}
+function soundOf(w) {
+  return w.replace(/ph/g, "f").replace(/ck|q|c(?=[aou])|ch(?=r)/g, "k").replace(/c/g, "s").replace(/z/g, "s").replace(/th/g, "t").replace(/(?!^)[aeiouyhw]/g, "").replace(/(.)\1+/g, "$1");
+}
+function nearWords(w) {
+  if (w.length < 4 || /\d/.test(w)) return [];
+  const sound = soundOf(w);
+  const out = [];
+  for (const v of vocab()) {
+    if (v.length < 4 || /[#\d]/.test(v)) continue;
+    const d = editDistance(w, v);
+    const limit = w.length >= 7 ? 2 : 1;
+    if (d <= limit || d <= limit + 1 && soundOf(v) === sound) out.push([v, d - (soundOf(v) === sound ? 0.5 : 0)]);
+  }
+  return out.sort((a, b) => a[1] - b[1]).slice(0, 3).map(([v]) => v);
+}
+function safeRepair(commands2) {
+  return commands2.every((c) => c.type !== "reset" && c.type !== "delete" && !(c.type === "part" && c.op === "delete") && !(c.type === "export" && c.send) && c.type !== "undo" && c.type !== "goto");
+}
+function plainHeard(s) {
+  return s.replace(/\bm(\d+(?:\.\d+)?)\b/g, "M$1").replace(/\bnema(\d+)\b/g, "NEMA $1").replace(/\b(stl|dxf)\b/g, (m) => m.toUpperCase()).replace(/\bstep\b(?= file| and|$)/g, "STEP").replace(/\blbracket\b/g, "L-bracket").replace(/\bgobilda\b/g, "goBILDA").replace(/\bcenter\b/g, "centre").replace(/\s+/g, " ").trim();
+}
+function repairedResult(text, raw) {
+  const r = parseOnce(text);
+  if (!r.ok || !r.commands.length || !safeRepair(r.commands)) return null;
+  const heard = plainHeard(r.normalized);
+  return heard === plainHeard(normalize(raw)) ? { ...r } : { ...r, heardAs: heard };
+}
+function repaired(raw) {
+  let text = applyFixes(` ${raw.toLowerCase()} `, MISHEARD).trim();
+  const direct = repairedResult(text, raw) ?? repairedResult(applyFixes(normalize(text), DROPPED), raw);
+  if (direct) return direct;
+  text = normalize(text);
+  const toks = text.split(" ");
+  if (toks.length < 1 || toks.length > 24) return null;
+  const known2 = vocab();
+  const tries = [];
+  for (let i = 1; i < toks.length; i++) if (toks[i] === toks[i - 1]) tries.push([...toks.slice(0, i), ...toks.slice(i + 1)].join(" "));
+  for (let i = 0; i < toks.length; i++) {
+    if (known2.has(toks[i]) || NUMBER_TOKEN.test(toks[i]) || /^m\d|^nema\d/.test(toks[i])) continue;
+    for (const v of nearWords(toks[i])) tries.push([...toks.slice(0, i), v, ...toks.slice(i + 1)].join(" "));
+    for (let k = 2; k < toks[i].length - 1; k++) {
+      const [a, b] = [toks[i].slice(0, k), toks[i].slice(k)];
+      if (known2.has(a) && known2.has(b) && a.length > 2 && b.length > 2) tries.push([...toks.slice(0, i), a, b, ...toks.slice(i + 1)].join(" "));
+    }
+  }
+  if (toks.length >= 3 && !QUESTION.test(text)) {
+    for (let i = 0; i < toks.length; i++) if (!known2.has(toks[i]) && !NUMBER_TOKEN.test(toks[i]) && toks[i].length <= 4) tries.push([...toks.slice(0, i), ...toks.slice(i + 1)].join(" "));
+  }
+  for (const t of tries.slice(0, 60)) {
+    const r = repairedResult(t, raw) ?? repairedResult(applyFixes(t, DROPPED), raw);
+    if (r) return r;
+  }
+  return null;
+}
+function parse3(raw, opts) {
+  const before = LENIENT;
+  LENIENT = !!opts?.lenient;
+  try {
+    const r = parseOnce(raw);
+    if (r.ok || !LENIENT || typeof raw !== "string" || raw.length > MAX_LENGTH) return r;
+    return repaired(raw) ?? r;
+  } finally {
+    LENIENT = before;
+  }
+}
+function parseOnce(raw) {
   if (typeof raw !== "string" || raw.length > MAX_LENGTH) return NOTHING("");
   const marked = tidy(raw);
   const normalized = unmark(marked);
   if (!normalized) return NOTHING(normalized);
   const bare = BARE_CORRECTION.exec(normalized);
   if (bare) return { ok: true, commands: [{ type: "edit", target: { by: "last" }, value: Number(bare[1]) }], normalized };
+  const pair = new RegExp(`^(?:no |make it |make that )?${N} by ${N}$`).exec(normalized);
+  if (pair && LENIENT) return NOTHING(normalized, `Make which one ${pair[1]} by ${pair[2]}? Say make the plate ${pair[1]} by ${pair[2]}.`);
+  const bareSpec = /^((?:(?:no|nope|sorry|wait|i mean|i meant|make that) )*)m(\d+(?:\.\d+)?)$/.exec(normalized);
+  if (bareSpec && (bareSpec[1] || LENIENT)) {
+    const key = `M${bareSpec[2]}`;
+    return METRIC[key] ? { ok: true, commands: [{ type: "edit", target: { by: "last" }, spec: key }], normalized } : NOTHING(normalized, unknownSize(key));
+  }
+  const taken = "(?:no|nope|sorry|wait|i mean|i meant|or rather)(?: (?:no|sorry|i mean|i meant))*";
+  const fixSpec = new RegExp(`^(.*\\bm\\d+(?:\\.\\d+)?\\b.*?) ${taken} (m\\d+(?:\\.\\d+)?)$`).exec(normalized);
+  const fixDims = new RegExp(`^(.*\\d by -?\\d.*?) ${taken} (-?\\d+(?:\\.\\d+)? by -?\\d+(?:\\.\\d+)?)$`).exec(normalized);
+  for (const [m, shape] of [[fixSpec, /\bm\d+(?:\.\d+)?\b/g], [fixDims, /-?\d+(?:\.\d+)? by -?\d+(?:\.\d+)?/g]]) {
+    if (!m) continue;
+    const at = [...m[1].matchAll(shape)].at(-1);
+    if (!at || at.index === void 0) continue;
+    const r = parseOnce(`${m[1].slice(0, at.index)}${m[2]}${m[1].slice(at.index + at[0].length)}`);
+    if (r.ok) return { ...r, normalized };
+  }
   const fix = CORRECTION.exec(normalized);
   if (fix) {
     const head = fix[1];
     const at = [...head.matchAll(new RegExp(N, "g"))].at(-1);
     if (at && at.index !== void 0) {
       const again = `${head.slice(0, at.index)}${at[0].replace(at[1], fix[2])}${head.slice(at.index + at[0].length)}`;
-      const r = parse3(again);
+      const r = parseOnce(again);
       if (r.ok) return { ...r, normalized };
     }
   }
@@ -38004,24 +38599,37 @@ function parse3(raw) {
   return NOTHING(normalized, hint ?? whole?.hint);
 }
 
-// src/core/describe.ts
-function materialName(key) {
-  return MATERIALS.find((m) => m.key === key)?.name ?? key;
-}
-
 // src/core/protocol.ts
 var DEFAULT_PORT = 4517;
 var PROTOCOL = 3;
 var HUB_HEADER = "x-spoken-parts";
 
+// src/core/linter.ts
+var LINT_PROCESSES = ["3d_print", "laser_cut", "cnc"];
+var TO_PROCESS = { "3d_print": "fdm", laser_cut: "laser", cnc: "cnc" };
+var toProcess = (p) => TO_PROCESS[p];
+function lintProcessOf(text) {
+  if (!text) return null;
+  const t = text.toLowerCase().replace(/[_-]+/g, " ").trim();
+  if (LINT_PROCESSES.includes(text)) return text;
+  if (/\b(?:3 ?d|print|printing|printed|fdm|fff|additive)\b/.test(t)) return "3d_print";
+  if (/\b(?:laser|lazer|sheet|water ?jet|kerf)\b/.test(t)) return "laser_cut";
+  if (/\b(?:cnc|mill|milling|milled|machin\w*|router)\b/.test(t)) return "cnc";
+  return null;
+}
+
 // src/core/tools.ts
-var SHAPES = ["plate", "l_bracket", "disc"];
+var SHAPES = ["plate", "l_bracket", "disc", "phone_stand"];
+var PROCESS_NAMES = ["3d_print", "laser", "cnc"];
+var LINT_NAMES = ["3d_print", "laser_cut", "cnc"];
+var ISSUES = ["worst", "all", "tip_over", "flex", "thin_wall", "hole_edge", "hole_fit", "small_hole", "sharp_corner", "narrow_slot", "flat_only"];
 var FACES = ["pointer", "top", "bottom", "front", "back", "left", "right"];
 var EDGES = ["pointer", "all", "vertical", "outline", "top", "bottom", "holes"];
 var FITS = ["clearance", "close", "tap"];
 var VIEWS = ["top", "bottom", "front", "back", "left", "right", "iso", "flip", "fit"];
+var LOOK_VIEWS = ["iso", "top", "bottom", "front", "back", "left", "right"];
 var DISPLAYS = ["shaded", "wireframe", "xray", "dimensions", "grid"];
-var QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary"];
+var QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary", "parameters"];
 var DIMENSIONS = ["length", "width", "thickness", "height", "diameter"];
 var FORMATS = ["stl", "step", "dxf"];
 var EDIT_PARAMS = ["radius", "diameter", "depth", "distance", "length", "width", "thickness", "spacing", "count", "size", "height", "inset", "angle", "rows", "columns"];
@@ -38045,11 +38653,12 @@ var TOOLS = [
   {
     name: "create_part",
     title: "New part",
-    description: 'Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick" or "begin a new part". All lengths are millimetres: convert inches and centimetres before calling.',
+    description: 'Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick" or "begin a new part". A part already open is kept on the parts shelf, never thrown away. All lengths are millimetres: convert inches and centimetres before calling.',
     inputSchema: {
       type: "object",
       properties: {
-        shape: str('The base shape: "plate" (flat rectangle), "l_bracket" (two legs at a right angle) or "disc" (round plate).', SHAPES),
+        shape: str('The base shape: "plate" (flat rectangle), "l_bracket" (two legs at a right angle), "disc" (round plate) or "phone_stand" (a desk stand for a phone or tablet: a base, a front lip and a leaning back rest; every size has a default, so "make me a phone stand" needs no numbers; width 140 or more makes it a tablet stand).', SHAPES),
+        angle: num2("Phone stand only: how far the back rest leans, in degrees up from the desk. 90 is upright, 65 is the default."),
         length: num2(`Plate: size along X, the first number people say. L-bracket: length of the base leg. ${MM}`),
         width: num2(`Plate: size along Y, the second number. L-bracket: how wide the bracket is. ${MM}`),
         thickness: num2(`Material thickness. ${MM} Leave out to use the app default.`),
@@ -38181,7 +38790,7 @@ var TOOLS = [
   {
     name: "edit_feature",
     title: "Change a step",
-    description: 'Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says "make it 10 longer", "change the thickness to 5", "make that hole M5", "change the fillet radius to 3", "make step 2 deeper by 1", "delete the last one", "delete this", "make this hole M5", "remove the chamfer" or "move that hole left 5". Numbers are millimetres.',
+    description: 'Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says "make it 10 longer", "change the thickness to 5", "make that hole M5", "change the fillet radius to 3", "make step 2 deeper by 1", "delete the last one", "delete this", "get rid of that", "make this hole M5", "remove the chamfer" or "move that hole left 5". With no number ("make it thicker", "make that hole bigger", "a bit shorter") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.',
     inputSchema: {
       type: "object",
       properties: {
@@ -38202,7 +38811,8 @@ var TOOLS = [
         script_param: str('With "change" on a script step: the name of one of its params, as get_part_state lists them (for example "rib_height"). Give the step number too.'),
         dimension: str('With "resize": which base dimension. Longer or shorter is "length", wider or narrower is "width", thicker or thinner is "thickness", taller is "height".', DIMENSIONS),
         direction: str('With "move": which way, as seen from above.', ["left", "right", "up", "down"]),
-        distance: num2('With "move": how far, in millimetres.')
+        distance: num2('With "move": how far, in millimetres.'),
+        bigger: bool('With "change" or "resize" when the user gave no number: true for bigger, longer, wider, thicker, taller or deeper ("make it thicker"); false for smaller, shorter, narrower or thinner. Leave out value and delta then.')
       }
     }
   },
@@ -38309,6 +38919,82 @@ var TOOLS = [
     }
   },
   {
+    name: "check_design",
+    title: "Check the design",
+    description: 'Check the part in Spoken Parts against physics and against the way it will be made, and say what is wrong with it: a stand that tips over when the screen is tapped, a back rest that wobbles, a wall too thin to print, a hole too close to an edge, inside corners a cutter cannot reach, a shape a laser cannot cut, a part too big for the bed. Use when the user says "check the design", "will it tip over", "is it printable", "check it for laser cutting", "is it strong enough", "what is wrong with it" or "is it ready to make". Each problem comes back with its measured numbers and, where there is one, the one-step repair that fix_design_issue applies. The app also runs these checks by itself after every change and names a new problem in the result of the tool that caused it. Read only.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        process: str('How the part will be made: "3d_print" (FDM printing), "laser" (laser or waterjet cut from flat sheet) or "cnc" (milled). Leave out to keep the one already set; unset, it follows the material (plastics are printed, sheet goods laser cut, metals milled).', PROCESS_NAMES)
+      }
+    }
+  },
+  {
+    name: "set_parameter",
+    title: "Set a parameter",
+    description: 'Set one named number of the part in Spoken Parts and rebuild it. Every size of every step is a parameter with a name: length, width, thickness, height, diameter, and for a phone stand angle, lip and gap; later steps are numbered by kind, as in hole1_diameter, hole1_inset, slot1_width, pocket1_radius, fillet1_radius or pattern1_spacing. Use when the user says "set the angle to 60", "make the lip 15", "set hole 1 diameter to 5", "change the base depth to 110" or names a parameter from list_parameters. Give value or delta. Lengths are millimetres, angles degrees.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: str('The parameter, e.g. "angle", "thickness" or "hole1_diameter". Everyday words for the base sizes also work ("lean", "wall", "base depth"). Use list_parameters when unsure.'),
+        value: num2("The new value: millimetres, degrees for an angle, a plain number for a count."),
+        delta: num2('How much to add instead; negative to take away. "5 more" is 5.')
+      },
+      required: ["name"]
+    }
+  },
+  {
+    name: "fix_design_issue",
+    title: "Fix a design problem",
+    description: 'Repair a problem that check_design found on the part in Spoken Parts, using the repair the app worked out from the numbers: lengthen the base so a stand stops tipping, thicken a wall, move a hole in from the edge, round the inside corners of a pocket, open up a hole too small to print. Use when the user says "fix it", "fix that", "fix the thin wall", "stop it tipping over" or "fix everything". One call is one undo, whatever it changed. Leave issue out to repair the worst problem.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        issue: str('Which problem to repair: "worst" (default), "all" (every problem that has a repair), or one kind as named by check_design.', ISSUES)
+      }
+    }
+  },
+  {
+    name: "lint_for_process",
+    title: "Lint for a process",
+    description: 'The hardware linter: check the part in Spoken Parts against one way of making it and say exactly what fails. "3d_print" checks walls under 2.4 mm, holes nearer the edge than 1.5 times their diameter or 2 mm, and bolt holes without 0.25 mm clearance; "laser_cut" checks webs under 2.5 mm, holes and tab slots with no kerf allowance, and holes within 2.5 mm of the edge; "cnc" checks walls under 2 mm, inside corners sharper than a 3.175 mm endmill (R1.6) and holes within 2.5 mm of the edge. Switches the app to that process: failing faces glow red on the part. Use for "check this for 3D printing", "lint it for CNC", "switch to laser cutting", "can I mill this", "is it printable". Returns a report: passed, a summary to say aloud, and each issue with its rule and the fix auto_fix_for_process would apply. Read only.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        process: str('How it will be made: "3d_print" (FDM printing), "laser_cut" (laser cut from 3 mm sheet) or "cnc" (3-axis milling, 3.175 mm endmill).', LINT_NAMES)
+      },
+      required: ["process"]
+    }
+  },
+  {
+    name: "auto_fix_for_process",
+    title: "Auto-fix for a process",
+    description: 'Auto-Fix: apply every repair the hardware linter worked out for the part in Spoken Parts, rebuild it and lint it again, so it turns from red to green: thicken the wall to 3 mm, open bolt holes to clearance (M3 to 3.3), add laser kerf (+0.2 mm), move holes in from the edge, round inside corners to R2 for the cutter. Use for "fix it", "fix it for laser cutting", "auto-fix", "make it printable", "make it manufacturable for CNC". One call is one undo: "undo" brings the flawed part back to compare. Returns the issues before, the report after and every change applied.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        process: str('Switch to this process first: "3d_print", "laser_cut" or "cnc". Leave out to fix for the process already chosen.', LINT_NAMES)
+      }
+    }
+  },
+  {
+    name: "list_parameters",
+    title: "List the parameters",
+    description: 'List every named parameter of the part in Spoken Parts with its value, unit, step and allowed range: everything set_parameter can change. Use when the user asks "what can I change", "list the parameters", "what are the dimensions of each step" or before set_parameter when the name is not known. Read only.',
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "look_at_part",
+    title: "Look at the part",
+    description: `Take a picture of the part as it is on screen in Spoken Parts and look at it: the view the user sees, dimension labels included, from the current camera or from a named side. Use when you need to see the shape to answer or to check your own work: "what does it look like", "does that look right", "show me the front", "take a picture of it", and after several changes before telling the user the part is done. The picture comes back as an image, and is also saved as a PNG in the Spoken Parts folder: the result gives its path, so it can be attached with the user's Slack, Google Drive or Gmail tools ("send a picture of it to the build channel"). The part itself is not changed.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: str('Where to look from before the picture is taken: "iso" (the 3D view), "top", "bottom", "front", "back", "left" or "right". Leave out to keep the camera where the user has it.', LOOK_VIEWS)
+      }
+    }
+  },
+  {
     name: "get_part_state",
     title: "Read the part",
     description: `Read the part in Spoken Parts in numbers: every step with its values (sizes, positions, script params), the faces (id, side or normal, centre, size, area, which step made it), the edges (id, type, midpoint, length, groups such as outline or holes) and what the user is pointing at or has selected. Use when the user asks "what do I have so far", "what steps are there", "what am I pointing at", and before aiming a tool by face_id or edge_ids, or before writing a script that builds on the part. Not needed after every other tool: each result already includes the part's name, size and steps. For weight, fit, wall or hole count use inspect_part. Read only.`,
@@ -38317,7 +39003,7 @@ var TOOLS = [
   {
     name: "run_cad_command",
     title: "Run a CAD command",
-    description: `Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app's own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Give real numbers in millimetres ("make it a bit bigger" -> "make it 10 longer"). If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.`,
+    description: `Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app's own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Also for repeating the last hole, slot, pocket or kit step where the user points ("another one here", "one more", "same again"), and for the parts shelf, where every part made earlier is kept ("list the parts", "open part 1", "next part", "previous part", "delete part 2"). The app also takes "make it thicker" or "make that hole bigger" with no number and picks the step itself. Keep the user's words when they fit; give real numbers only when the user did. If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -38480,8 +39166,33 @@ function matchEnum(raw, allowed, synonyms = {}) {
   }
   return null;
 }
+var LINT_SYNONYMS = {
+  "3d": "3d_print",
+  "3d print": "3d_print",
+  "3d printing": "3d_print",
+  "3d printed": "3d_print",
+  print: "3d_print",
+  printing: "3d_print",
+  printer: "3d_print",
+  fdm: "3d_print",
+  fff: "3d_print",
+  laser: "laser_cut",
+  "laser cut": "laser_cut",
+  "laser cutting": "laser_cut",
+  "laser cutter": "laser_cut",
+  lasercut: "laser_cut",
+  sheet: "laser_cut",
+  mill: "cnc",
+  milling: "cnc",
+  milled: "cnc",
+  machining: "cnc",
+  machined: "cnc",
+  "cnc milling": "cnc",
+  "cnc machining": "cnc",
+  router: "cnc"
+};
 var SYNONYMS = {
-  "create_part.shape": { lbracket: "l_bracket", bracket: "l_bracket", "angle bracket": "l_bracket", "l shaped bracket": "l_bracket", angle: "l_bracket", disk: "disc", circle: "disc", round: "disc", "round plate": "disc", sheet: "plate", panel: "plate", rectangle: "plate", square: "plate", "flat plate": "plate", baseplate: "plate" },
+  "create_part.shape": { stand: "phone_stand", "phone stand": "phone_stand", "tablet stand": "phone_stand", "desk stand": "phone_stand", dock: "phone_stand", "phone dock": "phone_stand", "phone holder": "phone_stand", lbracket: "l_bracket", bracket: "l_bracket", "angle bracket": "l_bracket", "l shaped bracket": "l_bracket", angle: "l_bracket", disk: "disc", circle: "disc", round: "disc", "round plate": "disc", sheet: "plate", panel: "plate", rectangle: "plate", square: "plate", "flat plate": "plate", baseplate: "plate" },
   "extrude_face.mode": { add: "extrude", pull: "extrude", raise: "extrude", boss: "extrude", up: "extrude", out: "extrude", remove: "cut", push: "cut", pocket: "cut", sink: "cut", down: "cut", in: "cut", lower: "cut", subtract: "cut" },
   "extrude_face.face": { this: "pointer", that: "pointer", here: "pointer", selected: "pointer", selection: "pointer", cursor: "pointer", hovered: "pointer", rear: "back", underside: "bottom", under: "bottom", upper: "top" },
   "add_hole.where": { here: "pointer", this: "pointer", there: "pointer", cursor: "pointer", "right here": "pointer", centre: "center", middle: "center", centered: "center", "in the center": "center", "in the centre": "center", corner: "corners", "each corner": "corners", "all corners": "corners", "four corners": "corners", "in the corners": "corners", coordinates: "xy", position: "xy" },
@@ -38494,10 +39205,10 @@ var SYNONYMS = {
   "add_kit_holes.what": { kit: "grid", "hole grid": "grid", "kit holes": "grid", "kit grid": "grid", pattern: "grid", "hole pattern": "grid", "nema 17": "nema17", "nema-17": "nema17", "nema 23": "nema23", stepper: "nema17", motor: "nema17", "motor mount": "nema17" },
   "add_kit_holes.where": { here: "pointer", this: "pointer", there: "pointer", cursor: "pointer", centre: "center", middle: "center", centered: "center", coordinates: "xy", position: "xy" },
   "add_kit_holes.face": { this: "pointer", that: "pointer", here: "pointer", selected: "pointer", cursor: "pointer", rear: "back", underside: "bottom", upper: "top" },
-  "edit_feature.action": { edit: "change", set: "change", update: "change", modify: "change", adjust: "change", make: "change", remove: "delete", erase: "delete", shift: "move", nudge: "move", scale: "resize", size: "resize", grow: "resize", shrink: "resize" },
+  "edit_feature.action": { edit: "change", set: "change", update: "change", modify: "change", adjust: "change", make: "change", remove: "delete", erase: "delete", "get rid of": "delete", "get rid": "delete", lose: "delete", drop: "delete", shift: "move", nudge: "move", scale: "resize", size: "resize", grow: "resize", shrink: "resize" },
   "edit_feature.feature": { that: "last", it: "last", previous: "last", this: "pointer", these: "pointer", here: "pointer", selected: "pointer", selection: "pointer", cursor: "pointer", holes: "hole", slots: "slot", pockets: "pocket", cutout: "pocket", fillets: "fillet", round: "fillet", chamfers: "chamfer", bevel: "chamfer", patterns: "pattern", array: "pattern", cut: "extrude", extrusion: "extrude", "kit grid": "grid", "kit holes": "grid" },
-  "edit_feature.parameter": { dia: "diameter", rad: "radius", number: "count", copies: "count", offset: "inset", deep: "depth", long: "length", wide: "width", tall: "height", gap: "spacing", pitch: "spacing" },
-  "edit_feature.dimension": { long: "length", longer: "length", shorter: "length", x: "length", wide: "width", wider: "width", narrower: "width", y: "width", depth: "width", thick: "thickness", thicker: "thickness", thinner: "thickness", z: "thickness", tall: "height", taller: "height", shorter_height: "height" },
+  "edit_feature.parameter": { dia: "diameter", rad: "radius", number: "count", copies: "count", offset: "inset", deep: "depth", deeper: "depth", shallower: "depth", long: "length", wide: "width", tall: "height", gap: "spacing", pitch: "spacing", bigger: "size", larger: "size", smaller: "size" },
+  "edit_feature.dimension": { long: "length", longer: "length", shorter: "length", x: "length", wide: "width", wider: "width", narrower: "width", y: "width", depth: "width", thick: "thickness", thicker: "thickness", thinner: "thickness", z: "thickness", tall: "height", taller: "height", higher: "height", shorter_height: "height" },
   "edit_feature.direction": { west: "left", east: "right", north: "up", forward: "up", south: "down", back: "down", backward: "down", backwards: "down" },
   "history.action": { back: "undo", "undo last": "undo", "step back": "undo", goto: "go_to_step", "go to": "go_to_step", "go to step": "go_to_step", rollback: "go_to_step", before: "go_before", "go back before": "go_before", reset: "start_over", clear: "start_over", restart: "start_over", "start again": "start_over", new: "start_over" },
   "history.kind": { holes: "hole", round: "fillet", fillets: "fillet", bevel: "chamfer", chamfers: "chamfer", cut: "extrude", cutout: "pocket", array: "pattern", "kit grid": "grid" },
@@ -38510,6 +39221,9 @@ var SYNONYMS = {
   "rotate_part.direction": { ccw: "counterclockwise", anticlockwise: "counterclockwise", "anti clockwise": "counterclockwise", "counter clockwise": "counterclockwise", cw: "clockwise" },
   "rotate_part.feature": { whole: "part", "whole part": "part", it: "part", model: "part", plate: "part", bracket: "part", disc: "part", everything: "part", this: "pointer", that: "last", here: "pointer", selected: "pointer", cutout: "pocket", window: "pocket", slots: "slot", pockets: "pocket" },
   "set_view.spin": { true: "on", false: "off", start: "on", stop: "off", yes: "on", no: "off" },
+  "lint_for_process.process": LINT_SYNONYMS,
+  "auto_fix_for_process.process": LINT_SYNONYMS,
+  "fix_design_issue.issue": { clearance: "hole_fit", "bolt clearance": "hole_fit", kerf: "hole_fit", "tight hole": "hole_fit", "tight holes": "hole_fit", everything: "all", every: "all", "all of them": "all", first: "worst", next: "worst", it: "worst", that: "worst", this: "worst", tipping: "tip_over", tip: "tip_over", "tips over": "tip_over", stability: "tip_over", wobble: "flex", wobbly: "flex", "thin wall": "thin_wall", wall: "thin_wall", "hole edge": "hole_edge", "edge distance": "hole_edge", "hole clearance": "hole_edge", "small hole": "small_hole", "sharp corner": "sharp_corner", "sharp corners": "sharp_corner", corners: "sharp_corner", slot: "narrow_slot", "narrow slot": "narrow_slot" },
   "inspect_part.question": { weight: "mass", weigh: "mass", heavy: "mass", grams: "mass", dimensions: "size", dimension: "size", "bounding box": "size", big: "size", bed: "fit", fits: "fit", "printer bed": "fit", thinnest: "wall", "wall thickness": "wall", "min wall": "wall", "smallest wall": "wall", "thinnest wall": "wall", "hole count": "holes", "how many holes": "holes", describe: "summary", info: "summary", all: "summary", everything: "summary", overview: "summary" }
 };
 function synonymsFor(tool, key) {
@@ -38553,6 +39267,11 @@ function needEnum(args, key, allowed, synonyms = {}) {
   const v = readEnum(args, key, allowed, synonyms);
   if (v === void 0) fail(`${key} is required: one of ${allowed.join(", ")}.`);
   return v;
+}
+function needLintProcess(args, tool) {
+  const named = readEnum(args, "process", LINT_NAMES, synonymsFor(tool, "process")) ?? lintProcessOf(typeof args.process === "string" ? args.process : "");
+  if (!named) fail(`process is required: one of ${LINT_NAMES.join(", ")}.`);
+  return toProcess(named);
 }
 function screwSpec(raw) {
   const text = typeof raw === "number" ? String(raw) : typeof raw === "string" ? wordsToDigits(raw.trim().toLowerCase()) : "";
@@ -38613,6 +39332,19 @@ function parseFormats(raw) {
   if (!out.length) fail(`No export format given. Use any of ${FORMATS.join(", ")}.`);
   return out;
 }
+var GROWS = /^(?:longer|wider|thicker|taller|higher|deeper|bigger|larger)$/;
+var SHRINKS = /^(?:shorter|narrower|thinner|lower|shallower|smaller)$/;
+function growDirection(a) {
+  const bigger = readBool(a, "bigger");
+  if (bigger !== void 0) return bigger ? 1 : -1;
+  for (const key of ["dimension", "parameter"]) {
+    if (!has2(a, key)) continue;
+    const word = String(a[key]).trim().toLowerCase().replace(/^(?:a bit |a little |slightly )/, "");
+    if (GROWS.test(word)) return 1;
+    if (SHRINKS.test(word)) return -1;
+  }
+  return void 0;
+}
 function readAim(args) {
   const face = readInt(args, "face_id", 0, 1e5);
   let edges;
@@ -38656,6 +39388,9 @@ var MAPPERS = {
     const spec = readSpec(a, "screw_size");
     const dia = positive(a, "hole_diameter");
     const holes = count !== void 0 || spec !== void 0 || dia !== void 0 ? compact({ count, spec, dia: spec ? void 0 : dia }) : void 0;
+    if (shape === "phone_stand") {
+      return commands(compact({ type: "create", shape: "stand", length: positive(a, "length"), width: positive(a, "width"), height: positive(a, "height"), thickness: positive(a, "thickness"), angle: positive(a, "angle") }));
+    }
     const thickness = positive(a, "thickness") ?? (shape === "l_bracket" ? void 0 : positive(a, "height"));
     if (shape === "disc") return commands(compact({ type: "create", shape: "disc", diameter: positive(a, "diameter") ?? positive(a, "length"), thickness, holes }));
     if (shape === "l_bracket") {
@@ -38744,9 +39479,10 @@ var MAPPERS = {
     if (action === void 0) {
       if (dim !== void 0 && !named) action = "resize";
       else if (has2(a, "direction")) action = "move";
-      else if (has2(a, "value") || has2(a, "delta") || has2(a, "screw_size")) action = "change";
+      else if (has2(a, "value") || has2(a, "delta") || has2(a, "screw_size") || has2(a, "bigger")) action = "change";
       else fail("action is required: one of change, resize, delete, move.");
     }
+    const dir = growDirection(a);
     if (action === "change" && !named && !has2(a, "screw_size")) {
       if (dim === void 0 && paramAsDim && paramAsDim !== "diameter") dim = paramAsDim;
       if (dim === "diameter") fail('Say which diameter: the whole disc (action "resize", dimension "diameter") or a hole (feature "hole" or "pointer").');
@@ -38757,17 +39493,20 @@ var MAPPERS = {
       if (dim === void 0) fail('resize needs "dimension": the length, width, thickness, height or diameter of the whole part.');
       const delta2 = readNumber(a, "delta");
       const value2 = positive(a, "value");
-      if (delta2 === void 0 && value2 === void 0) fail('resize needs "value" (the new size) or "delta" (how much to add), in millimetres.');
+      if (delta2 === void 0 && value2 === void 0) {
+        if (dir !== void 0) return commands({ type: "resize", dim, dir });
+        fail('resize needs "value" (the new size) or "delta" (how much to add), in millimetres, or "bigger" (true or false) when no number was said.');
+      }
       if (delta2 === 0) fail("delta must not be zero.");
       return commands(delta2 !== void 0 ? { type: "resize", dim, delta: delta2 } : { type: "resize", dim, value: value2 });
     }
     const target = readTarget(a, { by: "last" }) ?? { by: "last" };
     if (action === "delete") return commands({ type: "delete", target });
     if (action === "move") {
-      const dir = needEnum(a, "direction", ["left", "right", "up", "down"], synonymsFor("edit_feature", "direction"));
+      const dir2 = needEnum(a, "direction", ["left", "right", "up", "down"], synonymsFor("edit_feature", "direction"));
       const dist = needNumber(a, "distance", "move needs a distance in millimetres.");
       if (dist === 0) fail("distance must not be zero.");
-      return commands({ type: "move", target, dir, dist: Math.abs(dist) });
+      return commands({ type: "move", target, dir: dir2, dist: Math.abs(dist) });
     }
     let param = readEnum(a, "parameter", [...EDIT_PARAMS, "pitch"], synonymsFor("edit_feature", "parameter"));
     if (param === void 0 && dim !== void 0) param = dim;
@@ -38775,7 +39514,10 @@ var MAPPERS = {
     const spec = readSpec(a, "screw_size");
     const delta = readNumber(a, "delta");
     const value = readNumber(a, "value");
-    if (spec === void 0 && delta === void 0 && value === void 0) fail('change needs "value" (the new number), "delta" (how much to add) or "screw_size".');
+    if (spec === void 0 && delta === void 0 && value === void 0) {
+      if (dir !== void 0) return commands(compact({ type: "edit", target, param, dir }));
+      fail('change needs "value" (the new number), "delta" (how much to add) or "screw_size", or "bigger" (true or false) when no number was said.');
+    }
     if (delta === 0) fail("delta must not be zero.");
     const scriptParam = has2(a, "script_param") ? String(a.script_param).trim() : void 0;
     if (spec !== void 0) return commands(compact({ type: "edit", target, param, spec }));
@@ -38864,6 +39606,38 @@ var MAPPERS = {
     const send = has2(a, "destination") ? String(a.destination).trim() : void 0;
     return commands(compact({ type: "export", formats, send }));
   },
+  check_design(a) {
+    const named = has2(a, "process") ? String(a.process) : void 0;
+    const process3 = named === void 0 ? void 0 : findProcess(named.replace(/_/g, " ")) ?? fail(`Unknown process "${named}". Use one of ${PROCESS_NAMES.join(", ")}.`);
+    return commands(compact({ type: "check", process: process3 }));
+  },
+  lint_for_process(a) {
+    return commands({ type: "process", process: needLintProcess(a, "lint_for_process") });
+  },
+  auto_fix_for_process(a) {
+    return commands(has2(a, "process") ? { type: "fix", all: true, process: needLintProcess(a, "auto_fix_for_process") } : { type: "fix", all: true });
+  },
+  fix_design_issue(a) {
+    const issue2 = readEnum(a, "issue", ISSUES, synonymsFor("fix_design_issue", "issue")) ?? "worst";
+    if (issue2 === "all") return commands({ type: "fix", all: true });
+    return commands(issue2 === "worst" ? { type: "fix" } : { type: "fix", rule: issue2 });
+  },
+  set_parameter(a) {
+    const name = typeof a.name === "string" ? a.name.trim() : "";
+    if (!name) fail('name is required: the parameter to set, e.g. "angle" or "hole1_diameter".');
+    if (name.length > 60) fail("name is too long for a parameter name.");
+    const value = readNumber(a, "value");
+    const delta = readNumber(a, "delta");
+    if (value === void 0 && delta === void 0) fail('set_parameter needs "value" (the new number) or "delta" (how much to add).');
+    if (delta === 0) fail("delta must not be zero.");
+    return commands(value !== void 0 ? { type: "param", name, value } : { type: "param", name, delta });
+  },
+  list_parameters() {
+    return commands({ type: "inspect", q: "parameters" });
+  },
+  look_at_part(a) {
+    return commands(compact({ type: "snapshot", view: readEnum(a, "view", LOOK_VIEWS, synonymsFor("set_view", "view")) }));
+  },
   get_part_state() {
     return commands({ type: "scene" });
   },
@@ -38896,7 +39670,7 @@ function planTool(name, args) {
   if (args !== void 0 && args !== null && (typeof args !== "object" || Array.isArray(args))) fail(`Arguments for ${name} must be an object.`);
   return mapper(args ?? {});
 }
-var GENERIC_TYPES = /* @__PURE__ */ new Set(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "orbit", "select", "inspect"]);
+var GENERIC_TYPES = /* @__PURE__ */ new Set(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "orbit", "select", "inspect", "repeat", "part", "check", "fix", "snapshot"]);
 function isGenericRequest(commands2) {
   return commands2.length > 0 && commands2.every((c) => GENERIC_TYPES.has(c.type));
 }
@@ -38904,7 +39678,7 @@ function createsPart(commands2) {
   return commands2.some((c) => c.type === "create");
 }
 function rewritesHistory(commands2) {
-  return commands2.some((c) => c.type === "undo" || c.type === "redo" || c.type === "reset" || c.type === "goto" || c.type === "delete");
+  return commands2.some((c) => c.type === "undo" || c.type === "redo" || c.type === "reset" || c.type === "goto" || c.type === "delete" || c.type === "part" && c.op !== "list");
 }
 var LEAD_FIELDS = {
   create: ["shape", "length", "width"],
@@ -38917,8 +39691,9 @@ var LEAD_FIELDS = {
   fillet: ["r"],
   chamfer: ["d"],
   kit: ["what"],
-  edit: ["spec", "value", "delta"],
-  resize: ["dim", "value", "delta"],
+  edit: ["spec", "value", "delta", "dir"],
+  resize: ["dim", "value", "delta", "dir"],
+  part: ["op", "n"],
   move: ["dir", "dist"],
   rotate: ["deg", "axis"],
   orbit: ["dir", "deg"],
@@ -38947,7 +39722,7 @@ function describeRequest(commands2) {
   const one = (c) => {
     switch (c.type) {
       case "create":
-        return c.shape === "disc" ? "a new disc" : c.shape === "lbracket" ? "a new L-bracket" : c.length && c.width ? `a new plate ${n(c.length)} by ${n(c.width)}` : "a new plate";
+        return c.shape === "stand" ? "a new phone stand" : c.shape === "disc" ? "a new disc" : c.shape === "lbracket" ? "a new L-bracket" : c.length && c.width ? `a new plate ${n(c.length)} by ${n(c.width)}` : "a new plate";
       case "extrude":
         return c.dist < 0 ? `a ${n(-c.dist)} mm cut` : `a ${n(c.dist)} mm extrude`;
       case "hole":
@@ -38970,6 +39745,10 @@ function describeRequest(commands2) {
         return "the change";
       case "resize":
         return `the new ${c.dim}`;
+      case "repeat":
+        return "another of the same";
+      case "part":
+        return c.op === "list" ? "the list of parts" : c.op === "delete" ? c.n ? `deleting part ${c.n}` : "deleting this part" : c.op === "open" && c.n ? `opening part ${c.n}` : `the ${c.op === "prev" ? "previous" : "next"} part`;
       case "delete":
         return "the delete";
       case "move":
@@ -38978,6 +39757,14 @@ function describeRequest(commands2) {
         return c.target ? "the turn" : `a ${n(Math.abs(c.deg))}\xB0 turn of the part`;
       case "inspect":
         return c.q === "wall" ? "the wall check" : "the measurement";
+      case "check":
+        return "the design check";
+      case "fix":
+        return "the fix";
+      case "param":
+        return "the change";
+      case "snapshot":
+        return "the picture";
       case "export":
         return `the ${c.formats.map((f) => f.toUpperCase()).join(" and ")} export`;
       default:
@@ -39607,8 +40394,13 @@ var TYPE_LABELS = {
   kitset: "Kit",
   export: "Export",
   select: "Selection",
-  unknown: "Not understood"
+  unknown: "Not understood",
+  check: "Lint",
+  fix: "Auto-Fix",
+  process: "Process",
+  param: "Parameter"
 };
+var LINT_LABEL = { "3d_print": "3D Print", laser_cut: "Laser Cut", cnc: "CNC" };
 function sizeText(size) {
   if (!size) return void 0;
   return `${num(size[0])} \xD7 ${num(size[1])} \xD7 ${num(size[2])} mm`;
@@ -39635,6 +40427,7 @@ function partPairs(state, pointer) {
   const size = sizeText(state.size);
   if (size) pairs.push(["Size", size]);
   pairs.push(["Steps", String(state.steps.length)]);
+  if (state.lint) pairs.push(["Linter", `${state.lint.passed ? "\u2713 Manufacturable" : `\u2715 ${state.lint.issues} issue${state.lint.issues === 1 ? "" : "s"}`} \xB7 ${LINT_LABEL[state.lint.process] ?? state.lint.process}`]);
   if (state.material) pairs.push(["Material", materialName(state.material)]);
   const pointing = pointerText(pointer);
   if (pointing) pairs.push(["Pointing at", pointing]);
@@ -39657,7 +40450,8 @@ function resultCard(results, state, files = []) {
   if (files.length) {
     blocks.push({ type: "list", header: files.length === 1 ? "Exported file" : "Exported files", rows: files.map((f) => ({ icon: "file", title: f.name, subtitle: pathTail(f.path, 72), trailing: bytesText(f.size) })) });
   } else if (results.length) {
-    blocks.push({ type: "list", rows: results.map(sayRow) });
+    const alerts = results.filter((r) => r.ok && r.alert).map((r) => ({ title: "Design check", subtitle: String(r.alert), badge: { text: "Issue", tone: "bad" } }));
+    blocks.push({ type: "list", rows: [...results.map(sayRow), ...alerts.slice(-1)] });
   }
   const pairs = partPairs(state);
   if (pairs.length) blocks.push({ type: "keyValue", pairs });
@@ -39685,7 +40479,7 @@ function stateData(status) {
   const part = tab?.part ?? null;
   const p = tab?.pointer ?? null;
   return {
-    part: part ? { name: part.name, size_mm: part.size ? part.size.map((v) => Number(num(v))) : null, volume_mm3: Number(num(part.volume, 1)), material: part.material, kit: part.kit, steps: part.steps } : null,
+    part: part ? { name: part.name, size_mm: part.size ? part.size.map((v) => Number(num(v))) : null, volume_mm3: Number(num(part.volume, 1)), material: part.material, kit: part.kit, steps: part.steps, process: part.process ?? null, lint: part.lint ?? null, design_issues: part.issues ?? [], parameters: part.params ?? [] } : null,
     pointer: p ? { kind: p.kind, description: p.desc, point_mm: p.point.map((v) => Number(num(v))), selected_faces: p.selectedFaces, selected_edges: p.selectedEdges } : null,
     tab: tab ? { focused: tab.focused, visible: tab.visible } : null,
     how_to_use: 'To act on what the user is pointing at or has selected, pass "pointer" for face, where or edges. Never ask for coordinates.'
@@ -39706,6 +40500,14 @@ function contextText(status) {
   } else {
     lines.push('There is no part yet. A request like "start a plate 96 by 64, 3 thick" creates one.');
   }
+  const found = (part.issues ?? []).filter((i) => i.severity !== "info");
+  if (part.lint) {
+    lines.push(`Hardware linter (${part.lint.process}): ${part.lint.passed ? "PASS, manufacturable" : `FAIL, ${part.lint.issues} issue${part.lint.issues === 1 ? "" : "s"} (${part.lint.rules.join(", ")})`}. Say: "${part.lint.summary}"${part.lint.passed ? "" : " auto_fix_for_process repairs them."}`);
+  }
+  if (found.length) {
+    lines.push(`Design checks (${part.process ?? "auto"}): ${found.length} problem${found.length === 1 ? "" : "s"}. auto_fix_for_process (or fix_design_issue for one) repairs the ones marked fixable.`);
+    for (const i of found.slice(0, 3)) lines.push(`- ${clip(i.say, 150) ?? i.title}${i.fix ? ` (fixable: ${i.fix})` : ""}`);
+  } else if (part.steps.length && part.issues) lines.push("Design checks: all pass.");
   const p = tab.pointer;
   if (p) {
     lines.push(`The mouse is on: ${p.desc} at (${p.point.map((v) => num(v, 1)).join(", ")}) mm. Selected: ${p.selectedFaces} face${p.selectedFaces === 1 ? "" : "s"}, ${p.selectedEdges} edge${p.selectedEdges === 1 ? "" : "s"}.`);
@@ -39740,7 +40542,7 @@ function hubUrl() {
 function projectRoot() {
   const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return true ? "C:\\Users\\GRAPE\\coding\\Terminal-X26\\.claude\\worktrees\\ai-natural-language-commands-14c3e5" : "";
+  return true ? "C:\\Coding\\spoken-parts" : "";
 }
 function howToStart(root) {
   const folder = root?.trim() || projectRoot();
@@ -40056,7 +40858,7 @@ function rawToolCall(message) {
 
 // voiceos/src/server.ts
 var VERSION = true ? "0.1.0" : "0.0.0";
-var BUILD = true ? "9465465c91ff" : "unbundled";
+var BUILD = true ? "553b381d8f6f" : "unbundled";
 function log(line) {
   console.error(`[spoken-parts] ${line}`);
 }
@@ -40095,6 +40897,7 @@ function joinSay(results) {
 var SCENE_MAX = 6e4;
 function trimResult(r) {
   const out = { type: r.type, say: r.say, changed: r.changed };
+  if (r.alert) out.design_alert = r.alert;
   if (!r.data) return out;
   const { image: _image, ...data } = r.data;
   const size = JSON.stringify(data).length;
@@ -40117,11 +40920,26 @@ function transportMessage(res, url2) {
   }
 }
 var understood = (results) => results.length > 0 && results.some((r) => r.type !== "unknown");
+var parseWith = parse3;
+function hear(text, focused) {
+  const strict = parseWith(text);
+  if (!focused || isClockSentence(text)) return { parsed: strict };
+  const lenient = parseWith(text, { lenient: true });
+  if (!lenient.ok || !lenient.commands.length) return { parsed: strict };
+  if (strict.ok && JSON.stringify(strict.commands) === JSON.stringify(lenient.commands)) return { parsed: strict };
+  return { parsed: lenient, commands: lenient.commands };
+}
+function withHeard(say, heardAs) {
+  const heard = heardAs?.trim();
+  if (!heard || say.toLowerCase().includes(heard.toLowerCase())) return say;
+  return `I heard "${heard}". ${say}`.trim();
+}
 async function runTool(tool, args) {
   const t0 = performance.now();
   try {
     const plan = planTool(tool.name, args);
-    const planned = plan.kind === "commands" ? plan.commands : plan.kind === "text" ? parse3(plan.text).commands : [];
+    const heard = plan.kind === "text" ? hear(plan.text, true) : null;
+    const planned = plan.kind === "commands" ? plan.commands : heard ? heard.parsed.commands : [];
     const earlier = takeHookRun(planned);
     if (earlier) {
       const ran = await earlier;
@@ -40162,7 +40980,7 @@ async function runTool(tool, args) {
       log(`${tool.name} ${ms(t0)}ms: refused, the tab is hidden`);
       return failure2("The Spoken Parts tab is hidden. Bring it to the front, then say that again.");
     }
-    const request = plan.kind === "commands" ? { commands: plan.commands } : { text: plan.text };
+    const request = plan.kind === "commands" ? { commands: plan.commands } : heard?.commands ? { text: plan.text, commands: heard.commands } : { text: plan.text };
     const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: 2e4 }, 24e3);
     if (!res.ok) {
       log(`${tool.name} ${ms(t0)}ms transport ${res.error ?? "error"}`);
@@ -40212,7 +41030,9 @@ function finish(tool, plan, args, res, alreadyRun) {
     }
   }
   const images = results.map((r) => r.data?.image).filter((v) => typeof v === "string" && IMAGE_URL.test(v));
-  return success2(data, resultCard(results, res.state, files), images);
+  const out = success2(data, resultCard(results, res.state, files), images);
+  for (const r of results) if (r.image?.data) out.content.push({ type: "image", data: r.image.data, mimeType: r.image.mime });
+  return out;
 }
 var hookTurn = null;
 var turnFront = null;
@@ -40302,7 +41122,6 @@ async function onTranscript(payloadJson) {
   const speechMs = typeof payload.audioDurationMs === "number" && payload.audioDurationMs > 0 ? payload.audioDurationMs : void 0;
   hubMark(speechMs);
   if (!fastCommandsOn()) return {};
-  const parsed = parse3(transcript);
   let status;
   try {
     status = await hubStatus(TRANSCRIPT_STATUS_MS);
@@ -40316,6 +41135,7 @@ async function onTranscript(payloadJson) {
     return {};
   }
   const tab = status.active;
+  const { parsed, commands: repaired2 } = hear(transcript, tab.focused);
   const front = hookApp(payload.frontmostApp);
   if (!hookTakes("transcript", tab, front, parsed.ok ? parsed.commands : void 0)) {
     const why = !tab.visible ? "tab hidden" : tab.focused ? "" : parsed.ok && hookTakes("transcript", tab, front) ? "a generic command and the tab has no focus" : `tab on screen without focus, ${appLabel(front)} in front`;
@@ -40334,10 +41154,10 @@ async function onTranscript(payloadJson) {
     log(`hook transcript ${statusMs}ms -> continue (hub protocol ${status.protocol ?? "none"}, this server needs ${PROTOCOL})`);
     return { additionalContext: context };
   }
-  const pending = startExec({ source: "hook", text: transcript, speechMs, timeoutMs: HOOK_EXEC_MS });
+  const pending = startExec({ source: "hook", text: transcript, ...repaired2 ? { commands: repaired2 } : {}, speechMs, timeoutMs: HOOK_EXEC_MS });
   hookTurn = { at: Date.now(), left: [...parsed.commands], pending };
   const raced = await raceExec(pending, TRANSCRIPT_ANSWER_BY_MS - ms(t0), "hook transcript", t0);
-  const kinds = clock ? "clock" : parsed.commands.map((c) => c.type).join("+");
+  const kinds = `${clock ? "clock" : parsed.commands.map((c) => c.type).join("+")}${repaired2 ? `, heard as "${parsed.heardAs ?? ""}"` : ""}`;
   if (!raced.done) {
     if (parsed.commands.some((c) => c.type === "inspect" || c.type === "export")) {
       log(`hook transcript ${ms(t0)}ms (status ${statusMs}ms) -> continue, still running; the tool call gets the card (${kinds})`);
@@ -40345,7 +41165,7 @@ async function onTranscript(payloadJson) {
 Spoken Parts is already running "${transcript}". Call the matching Spoken Parts tool once to get its result; it will not run twice.` };
     }
     log(`hook transcript ${ms(t0)}ms (status ${statusMs}ms) -> handled, still running (${kinds})`);
-    const text = describeRequest(parsed.commands);
+    const text = withHeard(describeRequest(parsed.commands), repaired2 ? parsed.heardAs : void 0);
     return { decision: "handled", responseText: text, view: { blocks: noteCard(text) }, reason: `cad command still running: ${kinds}` };
   }
   if ("err" in raced || !raced.res.ok || !understood(raced.res.results ?? [])) {
@@ -40355,7 +41175,7 @@ Spoken Parts is already running "${transcript}". Call the matching Spoken Parts 
     return { additionalContext: context };
   }
   const results = raced.res.results;
-  const responseText = clip(joinSay(results), 2e3) ?? "Done.";
+  const responseText = clip(withHeard(joinSay(results), repaired2 ? parsed.heardAs : void 0), 2e3) ?? "Done.";
   log(`hook transcript ${ms(t0)}ms (status ${statusMs}ms, app ${raced.res.ms ?? "?"}ms) -> handled (${kinds})`);
   return { decision: "handled", responseText, view: { blocks: resultCard(results, raced.res.state, collectFiles(results)) }, reason: `cad command: ${kinds}` };
 }
@@ -40364,11 +41184,10 @@ async function onDictation(payloadJson) {
   if (!fastCommandsOn()) return {};
   const payload = readPayload(payloadJson);
   const candidates = [payload.text, payload.rawTranscript].filter((v) => typeof v === "string" && v.trim() !== "");
-  const text = candidates.find((c) => {
-    const p = parse3(c);
-    return p.ok && !p.commands.some((cmd) => cmd.type === "export" && !!cmd.send);
-  });
-  if (!text) return {};
+  const takeable = (p) => p.ok && p.commands.length > 0 && !p.commands.some((cmd) => cmd.type === "export" && !!cmd.send);
+  const strictText = candidates.find((c) => takeable(parseWith(c)));
+  const maybe = strictText ?? candidates.find((c) => !isClockSentence(c) && takeable(parseWith(c, { lenient: true })));
+  if (!maybe) return {};
   let status;
   try {
     status = await hubStatus(DICTATION_STATUS_MS);
@@ -40382,11 +41201,19 @@ async function onDictation(payloadJson) {
     return {};
   }
   const target = hookApp(payload.targetApp);
-  if (!hookTakes("dictation", status.active, target, parse3(text).commands)) {
+  const focused = status.active.focused;
+  const text = focused ? candidates.find((c) => takeable(hear(c, true).parsed)) : strictText;
+  if (!text) {
+    log(`hook dictation ${statusMs}ms -> continue (understood only by the forgiving reading, and the tab has no focus)`);
+    return {};
+  }
+  const { parsed, commands: repaired2 } = hear(text, focused);
+  if (!hookTakes("dictation", status.active, target, parsed.commands)) {
     log(`hook dictation ${statusMs}ms -> continue (${status.active.visible ? `tab on screen without focus, ${appLabel(target)} in front` : "tab hidden"})`);
     return {};
   }
-  const raced = await raceExec(startExec({ source: "dictation", text: text.trim(), timeoutMs: HOOK_EXEC_MS }), DICTATION_ANSWER_BY_MS - ms(t0), "hook dictation", t0);
+  const request = { source: "dictation", text: text.trim(), ...repaired2 ? { commands: repaired2 } : {}, timeoutMs: HOOK_EXEC_MS };
+  const raced = await raceExec(startExec(request), DICTATION_ANSWER_BY_MS - ms(t0), "hook dictation", t0);
   if (raced.done && ("err" in raced || !raced.res.ok || !understood(raced.res.results ?? []))) {
     log(`hook dictation ${ms(t0)}ms (status ${statusMs}ms) -> continue (the app did not take it)`);
     return {};
@@ -40406,7 +41233,13 @@ async function hookAnswer(name, run) {
 var server = new McpServer(
   { name: "spoken-parts", version: VERSION },
   {
-    instructions: SERVER_INSTRUCTIONS
+    instructions: [
+      SERVER_INSTRUCTIONS,
+      "",
+      `- Hardware linter, ESLint for physical parts: "check this for 3D printing", "lint it for CNC", "switch to laser cutting", "can I mill this" -> lint_for_process (3d_print, laser_cut or cnc). "Fix it", "fix it for laser cutting", "auto-fix", "make it printable" -> auto_fix_for_process (with process when one is named). Say the result's "say" or report.summary as it is.`,
+      "- Every tool result can carry design_alert: a new problem the change brought in. Say it in one short sentence and offer auto_fix_for_process.",
+      "- You are a concise hardware copilot: every spoken reply is one sentence of 15 words or fewer, the finding or the fix with its numbers."
+    ].join("\n")
   }
 );
 for (const tool of TOOLS) {
@@ -40455,6 +41288,7 @@ transport.onmessage = (message) => {
 };
 log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCommandsOn() ? "on" : "off"}, priority ${PRIORITY}, turn log ${turnLog.file ?? "off"}`);
 parse3("fillet these 2 mil");
+parseWith("startup plate 96x64 3 thick", { lenient: true });
 void hubStatus(500).then(
   (s) => log(`hub is up, ${s.tabs} tab${s.tabs === 1 ? "" : "s"} connected`),
   () => log("hub is not running yet; it starts with the first command")
