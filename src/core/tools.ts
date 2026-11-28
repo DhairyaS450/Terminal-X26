@@ -10,6 +10,7 @@ import type {
   Command,
   EdgeTarget,
   ExportFormat,
+  OnIds,
   FaceTarget,
   FeatureKind,
   FeatureTarget,
@@ -91,10 +92,10 @@ const QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary"] 
 const DIMENSIONS = ["length", "width", "thickness", "height", "diameter"] as const;
 const FORMATS = ["stl", "step", "dxf"] as const;
 const EDIT_PARAMS = ["radius", "diameter", "depth", "distance", "length", "width", "thickness", "spacing", "count", "size", "height", "inset", "angle", "rows", "columns"] as const;
-const EDIT_FEATURES = ["last", "pointer", "hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid"] as const;
+const EDIT_FEATURES = ["last", "pointer", "hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script"] as const;
 // "This hole", "delete this": the step that made the face or edge under the cursor. The app resolves it.
 const POINTED: FeatureTarget = { by: "pointer" };
-const STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid"] as const;
+const STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script"] as const;
 const KIT_KEYS = KITS.map((k) => k.key);
 const MATERIAL_KEYS = MATERIALS.map((m) => m.key);
 const SCREW_SIZES = Object.keys(METRIC);
@@ -107,6 +108,8 @@ const str = (description: string, values?: readonly string[]): JsonProp => (valu
 const num = (description: string): JsonProp => ({ type: "number", description });
 const int = (description: string, minimum: number, maximum: number): JsonProp => ({ type: "integer", description, minimum, maximum });
 const bool = (description: string): JsonProp => ({ type: "boolean", description });
+const FACE_ID = (what: string): JsonProp =>
+  int(`Instead of pointing: the id of the face ${what}, from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.`, 0, 100000);
 
 // ------------------------------------------------------------------ tools
 
@@ -144,6 +147,7 @@ export const TOOLS: ToolDef[] = [
         mode: str('"extrude" adds material, "cut" removes it. Set "cut" when the user says cut, push in, sink or deep; then the sign of distance does not matter.', ["extrude", "cut"]),
         face: str(`Which face. ${POINTER} Default "pointer". Use a named side only when the user names one ("the top face").`, FACES),
         these: bool('True when the user said "these" or "those": what they selected wins over what is under the cursor. False when they said "this" or "that": what is under the cursor wins. Leave out otherwise.'),
+        face_id: FACE_ID("to push or pull"),
       },
       required: ["distance"],
     },
@@ -166,6 +170,7 @@ export const TOOLS: ToolDef[] = [
         x: num('With where "xy": X position in millimetres from the centre of the part.'),
         y: num('With where "xy": Y position in millimetres from the centre of the part.'),
         inset: num('With where "corners": how far in from the edges, in millimetres.'),
+        face_id: FACE_ID('to drill into; the hole goes at its centre unless where is "xy"'),
       },
     },
   },
@@ -187,6 +192,7 @@ export const TOOLS: ToolDef[] = [
         where: str(`Where it goes: "pointer", "center" of the part or "xy" (with x and y). ${POINTER} Default "pointer".`, ["pointer", "center", "xy"]),
         x: num('With where "xy": X position in millimetres from the centre of the part.'),
         y: num('With where "xy": Y position in millimetres from the centre of the part.'),
+        face_id: FACE_ID("to cut into; it goes at its centre"),
       },
       required: ["kind"],
     },
@@ -227,6 +233,7 @@ export const TOOLS: ToolDef[] = [
           EDGES,
         ),
         these: bool('True when the user said "these" or "those": what they selected wins over what is under the cursor. False when they said "this" or "that": what is under the cursor wins. Leave out otherwise.'),
+        edge_ids: str("Instead of pointing: the ids of the edges to round, from get_part_state, comma separated, e.g. \"4, 9, 12\". Ids change after every change to the part, so read the part again first. Leave out when the user points or names a group of edges."),
       },
       required: ["kind", "size"],
     },
@@ -245,6 +252,7 @@ export const TOOLS: ToolDef[] = [
         x: num('With where "xy": X position in millimetres from the centre of the part.'),
         y: num('With where "xy": Y position in millimetres from the centre of the part.'),
         face: str(`Grid only: which face gets the grid. ${POINTER} Default "pointer".`, FACES),
+        face_id: FACE_ID("that gets the grid or the motor mount"),
       },
       required: ["what"],
     },
@@ -271,6 +279,7 @@ export const TOOLS: ToolDef[] = [
         value: num('With "change" or "resize": the new value in millimetres (degrees for an angle, a plain number for a count).'),
         delta: num('With "change" or "resize": how much to add; negative to take away. "10 longer" is 10, "2 thinner" is -2.'),
         screw_size: str('With "change" on a hole: the new screw size, e.g. "M5".'),
+        script_param: str('With "change" on a script step: the name of one of its params, as get_part_state lists them (for example "rib_height"). Give the step number too.'),
         dimension: str('With "resize": which base dimension. Longer or shorter is "length", wider or narrower is "width", thicker or thinner is "thickness", taller is "height".', DIMENSIONS),
         direction: str('With "move": which way, as seen from above.', ["left", "right", "up", "down"]),
         distance: num('With "move": how far, in millimetres.'),
@@ -369,31 +378,86 @@ export const TOOLS: ToolDef[] = [
     name: "get_part_state",
     title: "Read the part",
     description:
-      'Read what is on the part in Spoken Parts and what the user is pointing at. Use when the user asks exactly that: "what do I have so far", "what steps are there", "what am I pointing at". Not needed before or after other Spoken Parts tools: every result already includes the part. For weight, size, fit, wall, volume or hole count use inspect_part. Read only.',
+      'Read the part in Spoken Parts in numbers: every step with its values (sizes, positions, script params), the faces (id, side or normal, centre, size, area, which step made it), the edges (id, type, midpoint, length, groups such as outline or holes) and what the user is pointing at or has selected. Use when the user asks "what do I have so far", "what steps are there", "what am I pointing at", and before aiming a tool by face_id or edge_ids, or before writing a script that builds on the part. Not needed after every other tool: each result already includes the part\'s name, size and steps. For weight, fit, wall or hole count use inspect_part. Read only.',
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "run_cad_command",
     title: "Run a CAD command",
     description:
-      'Run CAD commands in Spoken Parts, written in the app\'s own short form. Use when the request is not covered by the other Spoken Parts tools, or is several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". Rewrite a vague request into that form with real numbers first ("make it a bit bigger" -> "make it 10 longer"). Prefer the specific tools when one fits.',
+      'Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app\'s own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Give real numbers in millimetres ("make it a bit bigger" -> "make it 10 longer"). If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.',
     inputSchema: {
       type: "object",
       properties: {
-        command: str('Short CAD commands, e.g. "set the material to steel" or "fillet the corners 4 then export the stl". Keep "this", "here" and "these" as said; the app knows what the user is pointing at.'),
+        command: str('One or more plain English CAD sentences, joined with "then", e.g. "set the material to steel" or "fillet the corners 4 then export the stl". Keep "this", "here" and "these" as said; the app knows what the user is pointing at.'),
       },
       required: ["command"],
     },
   },
   {
+    name: "look",
+    title: "Look at the part",
+    description:
+      'Take a picture of the part in Spoken Parts and see it: the view on screen, or a standard view. Use when checking a result after a change, especially after run_script, and when the user asks "what does it look like", "show me", "does that look right" or "take a look from the top". Returns an image. Moves the camera only when a view is given. Read only.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: str('A standard view to turn to first: "top", "bottom", "front", "back", "left", "right" or "iso". Leave out to see what is on screen now.', ["top", "bottom", "front", "back", "left", "right", "iso"]),
+      },
+    },
+  },
+  {
+    name: "run_script",
+    title: "Build with a script",
+    description:
+      'Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, curved or lofted shapes, text, or a whole new part of any shape, for example "add a gusset to the bracket", "put four 6 mm standoffs on it", "make a round boss here 10 high". The code is the body of a function: every replicad export is in scope by its own name (drawRectangle, drawCircle, drawRoundedRectangle, draw, makeCylinder, makeBox, makeBaseBox, makeSphere, sketchCircle, sketchRectangle, Plane, ...), plus base (the part so far as a solid, null when there is none), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). It must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. Synchronous only: no async, no imports, no network. Lengths are millimetres; Z is up and the part sits on Z = 0, centred on X and Y. The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem: fix the code and call again. Call look afterwards to check the shape.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        code: str('The function body, ending in return. Example: const rib = drawRectangle(params.len, params.thick).sketchOnPlane("XZ").extrude(-params.height).translate(0, 0, params.base_z); return base.fuse(rib);'),
+        name: str('A short name for the step, shown in the step list, e.g. "gusset" or "standoffs".'),
+        params: str('The numbers the code reads from params, as a JSON object of numbers, e.g. {"len": 30, "height": 12}. They can be changed later with edit_feature (script_param), and the step reruns.'),
+        where: str(`Optional: the spot passed to the code as at. "pointer" (what the user points at), "center" of the part's main face, or "xy" (with x and y). Leave out when the code places everything itself. ${POINTER}`, ["pointer", "center", "xy"]),
+        x: num('With where "xy": X position in millimetres from the centre of the part.'),
+        y: num('With where "xy": Y position in millimetres from the centre of the part.'),
+        face_id: FACE_ID("whose centre is the spot passed as at"),
+      },
+      required: ["code"],
+    },
+  },
+  {
     name: "open_app",
     title: "Open Spoken Parts",
-    description: 'Open the Spoken Parts CAD app in the browser, starting it if needed. Use when the user asks for Spoken Parts itself: "open Spoken Parts", "start Spoken Parts", "show me Spoken Parts". Not for making a part: create_part opens the app by itself.',
+    description: 'Open the Spoken Parts CAD app in a browser tab, unless a tab is already open. Use when the user asks for Spoken Parts itself: "open Spoken Parts", "start Spoken Parts", "show me Spoken Parts". Not for making a part: create_part opens the app by itself.',
     inputSchema: { type: "object", properties: {} },
   },
 ];
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
+
+/**
+ * What every MCP client is told once, when it connects (the MCP server's
+ * instructions): the rules that hold for every tool. What one tool needs
+ * belongs in its own description, because a client may not show these to its
+ * model at all.
+ */
+export const SERVER_INSTRUCTIONS = [
+  "Spoken Parts is a voice CAD app for flat plates, L-brackets and discs. The part lives in a browser tab on this computer; these tools change it and read it.",
+  "",
+  "- Units: every length is millimetres. Convert inches (x 25.4) and centimetres (x 10) before calling.",
+  '- Pointing: "this", "here" and "that" mean what is under the user\'s mouse; "these" and "those" mean what they selected. Pass "pointer" (the default) and never ask for coordinates.',
+  "- Coordinates, only when the user gives them: x and y are millimetres from the centre of the part, x along its length, y along its width.",
+  '- Pick the specific tool for the request (create_part, add_hole, round_edges, ...). For several steps in one sentence, call the tools in order, or pass the whole sentence to run_cad_command.',
+  "- For a shape no other tool makes (ribs, gussets, bosses, curved or lofted parts), write replicad code with run_script. Prefer the specific tools when one fits.",
+  "- To aim without the mouse, read get_part_state and pass face_id or edge_ids. Ids change after every change to the part: read again before each use.",
+  "- After run_script, or any change whose shape matters, call look and check the picture before telling the user it is done.",
+  "- Leave out any number the user did not give: the app has defaults. Do not invent one.",
+  "- Every result already includes the part's name, size and steps. Call get_part_state only to answer about the part, to get face and edge ids, or before a script that builds on the part.",
+  "- Everything can be undone with the history tool, so act on a clear request without asking for confirmation.",
+  '- When a call fails, its text says why and what was done before it. Fix what it names, or rephrase, and try once more. Never repeat a call that timed out: the app may still be running it.',
+  '- If a result says Spoken Parts is not open, tell the user. Only making a new part, or open_app, opens it.',
+  '- Answer the user in one short sentence. The "say" field of a result is written for that.',
+].join("\n");
 
 // ------------------------------------------------------------------ argument reading
 
@@ -476,6 +540,8 @@ export function coerceArg(prop: JsonProp, value: unknown, tool?: string, key?: s
     return value;
   }
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  // A JSON object sent where the schema has its text (run_script params).
+  if (value && typeof value === "object") return JSON.stringify(value);
   return value;
 }
 
@@ -665,6 +731,45 @@ export function parseFormats(raw: unknown): ExportFormat[] {
 
 // ------------------------------------------------------------------ tool -> commands
 
+/** face_id and edge_ids, from a scene summary: what stands in for the mouse. */
+function readAim(args: ToolArgs): OnIds | undefined {
+  const face = readInt(args, "face_id", 0, 100000);
+  let edges: number[] | undefined;
+  if (has(args, "edge_ids")) {
+    const raw = args.edge_ids;
+    const parts = Array.isArray(raw) ? raw : String(raw).split(/[\s,;]+/).filter(Boolean);
+    edges = parts.map((p) => {
+      const n = typeof p === "number" ? p : Number(String(p).replace(/^#/, ""));
+      if (!Number.isInteger(n) || n < 0) fail(`edge_ids must be whole numbers from get_part_state, got "${String(p)}".`);
+      return n;
+    });
+    if (!edges.length) edges = undefined;
+  }
+  if (face === undefined && !edges) return undefined;
+  return compact({ face, edges });
+}
+
+/** A script's params: a JSON object of numbers, sent as an object or as its text. */
+function readParams(raw: unknown): Record<string, number> | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      fail('params must be a JSON object of numbers, e.g. {"len": 30, "height": 12}.');
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) fail('params must be a JSON object of numbers, e.g. {"len": 30, "height": 12}.');
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const n = typeof v === "number" ? v : typeof v === "string" ? numberFromText(v) : null;
+    if (n === null || !Number.isFinite(n)) fail(`params.${k} must be a number, got ${JSON.stringify(v)}.`);
+    out[k] = n;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 type Mapper = (args: ToolArgs) => ToolPlan;
 const commands = (...list: Command[]): ToolPlan => ({ kind: "commands", commands: list });
 
@@ -689,6 +794,8 @@ const MAPPERS: Record<string, Mapper> = {
     if (distance === 0) fail("distance must not be zero.");
     const mode = readEnum(a, "mode", ["extrude", "cut"] as const, synonymsFor("extrude_face", "mode"));
     const dist = mode === "cut" ? -Math.abs(distance) : mode === "extrude" ? Math.abs(distance) : distance;
+    const aim = readAim(a);
+    if (aim) return commands({ type: "extrude", dist, face: "pointer", aim });
     return commands(compact({ type: "extrude" as const, dist, face: readEnum(a, "face", FACES, synonymsFor("extrude_face", "face")) ?? "pointer", these: readBool(a, "these") }));
   },
 
@@ -700,7 +807,10 @@ const MAPPERS: Record<string, Mapper> = {
     if (fit === "clearance") fit = undefined;
     const cbore = readBool(a, "counterbore") ? true : undefined;
     if ((fit === "tap" || fit === "close" || cbore) && !spec) fail("A tapped, close-fit or counterbored hole needs a screw size such as M4.");
-    return commands(compact({ type: "hole" as const, spec, dia: spec ? undefined : dia, fit, cbore, depth: positive(a, "depth"), where: readWhere(a, ["pointer", "center", "corners", "xy"], "add_hole") }));
+    const aim = readAim(a);
+    // A face named by id: the hole goes at that face's centre, unless coordinates say where.
+    const where = aim && !has(a, "x") ? ({ at: "pointer" } as Where) : readWhere(a, ["pointer", "center", "corners", "xy"], "add_hole");
+    return commands(compact({ type: "hole" as const, spec, dia: spec ? undefined : dia, fit, cbore, depth: positive(a, "depth"), where, aim }));
   },
 
   add_cutout(a) {
@@ -708,7 +818,8 @@ const MAPPERS: Record<string, Mapper> = {
     const kind = named === "slot" ? "slot" : "pocket";
     const through = readBool(a, "through") ?? named === "cutout";
     const depth = positive(a, "depth");
-    const where = readWhere(a, ["pointer", "center", "xy"], "add_cutout");
+    const aim = readAim(a);
+    const where = aim ? ({ at: "pointer" } as Where) : readWhere(a, ["pointer", "center", "xy"], "add_cutout");
     const length = positive(a, "length");
     const width = positive(a, "width");
     if (kind === "pocket" && depth !== undefined && length === undefined && width === undefined) {
@@ -716,10 +827,10 @@ const MAPPERS: Record<string, Mapper> = {
     }
     if (kind === "slot") {
       // A slot with no depth already goes through, so `through` only has to clear a depth.
-      return commands(compact({ type: "slot" as const, len: length, wid: width, ang: readNumber(a, "angle"), depth: through ? undefined : depth, where }));
+      return commands(compact({ type: "slot" as const, len: length, wid: width, ang: readNumber(a, "angle"), depth: through ? undefined : depth, where, aim }));
     }
     // For a pocket the session reads depth 0 as "all the way through".
-    return commands(compact({ type: "pocket" as const, w: length, h: width, depth: through ? 0 : depth, r: positive(a, "corner_radius"), where }));
+    return commands(compact({ type: "pocket" as const, w: length, h: width, depth: through ? 0 : depth, r: positive(a, "corner_radius"), where, aim }));
   },
 
   pattern_feature(a) {
@@ -740,9 +851,11 @@ const MAPPERS: Record<string, Mapper> = {
     const kind = needEnum(a, "kind", ["fillet", "chamfer"] as const, synonymsFor("round_edges", "kind"));
     const size = needNumber(a, "size", `size is required: the ${kind === "fillet" ? "fillet radius" : "chamfer distance"} in millimetres.`);
     if (!(size > 0)) fail(`size must be greater than zero, got ${size}.`);
-    const edges: EdgeTarget = readEnum<EdgeTarget>(a, "edges", EDGES, synonymsFor("round_edges", "edges")) ?? "pointer";
-    const these = readBool(a, "these");
-    return commands(kind === "fillet" ? compact({ type: "fillet" as const, r: size, edges, these }) : compact({ type: "chamfer" as const, d: size, edges, these }));
+    const aim = readAim(a);
+    // Edges named by id are the selection: "these".
+    const edges: EdgeTarget = aim?.edges ? "pointer" : (readEnum<EdgeTarget>(a, "edges", EDGES, synonymsFor("round_edges", "edges")) ?? "pointer");
+    const these = aim?.edges ? true : readBool(a, "these");
+    return commands(kind === "fillet" ? compact({ type: "fillet" as const, r: size, edges, these, aim }) : compact({ type: "chamfer" as const, d: size, edges, these, aim }));
   },
 
   add_kit_holes(a) {
@@ -753,9 +866,11 @@ const MAPPERS: Record<string, Mapper> = {
         kit = findKit(String(a.kit))?.key;
         if (!kit) fail(`Unknown kit "${String(a.kit)}". Use one of ${KIT_KEYS.join(", ")}.`);
       }
-      return commands(compact({ type: "kit" as const, what, kit, where: { at: "pointer" } as Where, face: readEnum(a, "face", FACES, synonymsFor("add_kit_holes", "face")) ?? "pointer" }));
+      const aim = readAim(a);
+      return commands(compact({ type: "kit" as const, what, kit, where: { at: "pointer" } as Where, face: aim ? "pointer" : (readEnum(a, "face", FACES, synonymsFor("add_kit_holes", "face")) ?? "pointer"), aim }));
     }
-    return commands({ type: "kit", what, where: readWhere(a, ["pointer", "center", "xy"], "add_kit_holes") });
+    const aim = readAim(a);
+    return commands(compact({ type: "kit" as const, what, where: aim && !has(a, "x") ? ({ at: "pointer" } as Where) : readWhere(a, ["pointer", "center", "xy"], "add_kit_holes"), aim }));
   },
 
   edit_feature(a) {
@@ -804,9 +919,10 @@ const MAPPERS: Record<string, Mapper> = {
     const value = readNumber(a, "value");
     if (spec === undefined && delta === undefined && value === undefined) fail('change needs "value" (the new number), "delta" (how much to add) or "screw_size".');
     if (delta === 0) fail("delta must not be zero.");
+    const scriptParam = has(a, "script_param") ? String(a.script_param).trim() : undefined;
     if (spec !== undefined) return commands(compact({ type: "edit" as const, target, param, spec }));
-    if (delta !== undefined) return commands(compact({ type: "edit" as const, target, param, delta }));
-    return commands(compact({ type: "edit" as const, target, param, value }));
+    if (delta !== undefined) return commands(compact({ type: "edit" as const, target, param, delta, scriptParam }));
+    return commands(compact({ type: "edit" as const, target, param, value, scriptParam }));
   },
 
   history(a) {
@@ -868,7 +984,22 @@ const MAPPERS: Record<string, Mapper> = {
   },
 
   get_part_state() {
-    return { kind: "state" };
+    return commands({ type: "scene" });
+  },
+
+  look(a) {
+    return commands(compact({ type: "look" as const, view: readEnum(a, "view", ["top", "bottom", "front", "back", "left", "right", "iso"] as const, synonymsFor("set_view", "view")) }));
+  },
+
+  run_script(a) {
+    const code = typeof a.code === "string" ? a.code.trim() : "";
+    if (!code) fail("code is required: the body of a function that returns a solid, using replicad.");
+    if (code.length > 20000) fail("code is too long: keep a script under 20000 characters.");
+    const params = readParams(a.params);
+    const aim = readAim(a);
+    const where = aim && !has(a, "x") ? ({ at: "pointer" } as Where) : has(a, "where") || has(a, "x") ? readWhere(a, ["pointer", "center", "xy"], "run_script") : undefined;
+    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 40) : undefined;
+    return commands(compact({ type: "script" as const, code, name, params, where, aim }));
   },
 
   open_app() {
@@ -1428,6 +1559,8 @@ export const PREVIEW: Record<string, { args: ToolArgs; expectedGlanceBlocks: num
   export_part: { args: { formats: "stl" }, expectedGlanceBlocks: 3 },
   get_part_state: { args: {}, expectedGlanceBlocks: 3 },
   run_cad_command: { args: { command: "top view" }, expectedGlanceBlocks: 3 },
+  look: { args: { view: "iso" }, expectedGlanceBlocks: 3 },
+  run_script: { args: { name: "boss", code: "const boss = makeCylinder(params.r, params.h).translate(30, 20, 3); return base.fuse(boss);", params: '{"r": 4, "h": 6}' }, expectedGlanceBlocks: 3 },
   open_app: { args: {}, expectedGlanceBlocks: 3 },
 };
 

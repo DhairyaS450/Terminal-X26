@@ -395,38 +395,6 @@ kbd {
   color: var(--text);
 }
 
-.link-pill {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 10px 0 9px;
-  border-radius: 13px;
-  border: 1px solid var(--line);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  transition: color var(--slow) var(--ease), border-color var(--slow) var(--ease), background var(--slow) var(--ease);
-}
-
-.link-pill i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-
-.link-pill[data-linked="true"] {
-  color: var(--ok);
-  border-color: rgba(61, 220, 151, 0.3);
-  background: var(--ok-soft);
-}
-
-.link-pill[data-linked="true"] i {
-  background: var(--ok);
-  box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.18);
-}
-
 /* ------------------------------------------------------------------ settings */
 
 .settings-anchor {

@@ -13,7 +13,7 @@ import { z } from "zod";
 import { parse } from "../../src/core/parser";
 import { PROTOCOL } from "../../src/core/protocol";
 import type { ExecResponse, HubStatus, PartSummary, WireFile, WireResult } from "../../src/core/protocol";
-import { coerceArg, createsPart, describeRequest, isClockSentence, FAST_COMMANDS_PREF, HOOK_TOOLS, hookTakes, meantForAnotherApp, planTool, rewritesHistory, sameCommand, TOOLS } from "../../src/core/tools";
+import { coerceArg, createsPart, describeRequest, isClockSentence, FAST_COMMANDS_PREF, HOOK_TOOLS, hookTakes, meantForAnotherApp, planTool, rewritesHistory, sameCommand, SERVER_INSTRUCTIONS, TOOLS } from "../../src/core/tools";
 import type { HookApp, JsonProp, ToolDef, ToolPlan } from "../../src/core/tools";
 import type { Command, GlanceBlock } from "../../src/core/types";
 import { contextText, noteCard, resultCard, stateCard, stateData } from "./cards";
@@ -71,16 +71,23 @@ function takeRawArgs(id: string | number): unknown {
 
 interface ToolResult {
   [key: string]: unknown;
-  content: { type: "text"; text: string }[];
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
   isError?: boolean;
 }
 
+/** A picture from "look": a base64 data URL the tab made. */
+const IMAGE_URL = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/;
+
 const failure = (message: string): ToolResult => ({ isError: true, content: [{ type: "text", text: message }] });
 
-function success(data: Record<string, unknown>, blocks: GlanceBlock[]): ToolResult {
+function success(data: Record<string, unknown>, blocks: GlanceBlock[], images: string[] = []): ToolResult {
   // A card with no valid block would be dropped whole by VoiceOS; always send one.
   const card = blocks.length ? blocks : noteCard(typeof data.say === "string" && data.say ? data.say : "Done.", "check");
-  return { content: [{ type: "text", text: JSON.stringify({ ...data, _voiceos_glance: { blocks: card } }) }] };
+  const pictures = images.flatMap((url) => {
+    const m = IMAGE_URL.exec(url);
+    return m ? [{ type: "image" as const, data: m[2], mimeType: m[1] }] : [];
+  });
+  return { content: [...pictures, { type: "text", text: JSON.stringify({ ...data, _voiceos_glance: { blocks: card } }) }] };
 }
 
 function joinSay(results: WireResult[]): string {
@@ -91,9 +98,17 @@ function joinSay(results: WireResult[]): string {
 }
 
 /** What the model reads about one result: the sentence and the numbers, not UI or file bytes. */
+/** The longest scene summary passed on whole. */
+const SCENE_MAX = 60000;
+
 function trimResult(r: WireResult): Record<string, unknown> {
   const out: Record<string, unknown> = { type: r.type, say: r.say, changed: r.changed };
-  if (r.data && JSON.stringify(r.data).length <= 4000) out.data = r.data;
+  if (!r.data) return out;
+  // The picture travels as an image block, not as text.
+  const { image: _image, ...data } = r.data;
+  const size = JSON.stringify(data).length;
+  // The scene summary is what the model asked for, so it is not cut at the usual size.
+  if (size <= 4000 || (r.type === "scene" && size <= SCENE_MAX)) out.data = data;
   return out;
 }
 
@@ -182,7 +197,7 @@ async function runTool(tool: ToolDef, args: Record<string, unknown>): Promise<To
       return failure(transportMessage(res, status.url || hubUrl()));
     }
     const result = finish(tool, plan, args, res, false);
-    log(`${tool.name} ${ms(t0)}ms ${result.isError ? `failed: ${result.content[0].text}` : `ok (${res.results.length} result${res.results.length === 1 ? "" : "s"})`}`);
+    log(`${tool.name} ${ms(t0)}ms ${result.isError ? `failed: ${replyText(result)}` : `ok (${res.results.length} result${res.results.length === 1 ? "" : "s"})`}`);
     return result;
   } catch (err) {
     const message = err instanceof HubError ? hubErrorMessage(err) : err instanceof Error ? err.message : String(err);
@@ -230,7 +245,8 @@ function finish(tool: ToolDef, plan: ToolPlan, args: Record<string, unknown>, re
       data.next_step = `Saved on this computer: ${list}.`;
     }
   }
-  return success(data, resultCard(results, res.state, files));
+  const images = results.map((r) => r.data?.image).filter((v): v is string => typeof v === "string" && IMAGE_URL.test(v));
+  return success(data, resultCard(results, res.state, files), images);
 }
 
 // A transcript hook that answers after VoiceOS's deadline is ignored: the turn
@@ -515,8 +531,7 @@ async function hookAnswer(name: string, run: () => Promise<HookResult>): Promise
 const server = new McpServer(
   { name: "spoken-parts", version: VERSION },
   {
-    instructions:
-      'Spoken Parts is a voice CAD app for plates and brackets, open in the user\'s browser. The user points with the mouse and speaks: "this", "here" and "these" mean what they point at or selected, which every tool accepts as "pointer". All lengths are millimetres.',
+    instructions: SERVER_INSTRUCTIONS,
   },
 );
 

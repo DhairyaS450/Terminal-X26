@@ -64,6 +64,10 @@ export function describeFeature(f: Feature, status?: StepStatus): StepText {
       return { title: `Chamfer ${mm(f.d)}`, detail: edgeSelLabel(f.sel, status?.count), icon: "chamfer" };
     case "grid":
       return { title: `${f.kit} hole grid`, detail: `${mm(f.pitch)} pitch · Ø${mm(f.dia)}${status?.count ? ` · ${status.count} holes` : ""}`, icon: "grid" };
+    case "script": {
+      const nums = Object.entries(f.params).map(([k, v]) => `${k} ${mm(v)}`);
+      return { title: `Script: ${f.name}`, detail: nums.length ? nums.join(" · ") : "code", icon: "extrude" };
+    }
   }
 }
 

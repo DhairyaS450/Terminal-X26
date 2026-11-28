@@ -194,14 +194,12 @@ function Settings() {
 
 export function TopBar() {
   const part = useApp((s) => s.part);
-  const hub = useApp((s) => s.hub);
   const lastMs = useApp((s) => s.lastMs);
   const cheatOpen = useApp((s) => s.cheatOpen);
   const kernel = useApp((s) => s.kernel);
 
   const { size, volume } = part.summary;
   const density = MATERIALS.find((m) => m.key === part.material)?.density ?? 2.7;
-  const linked = hub === "online";
 
   return (
     <header className="topbar">
@@ -249,11 +247,6 @@ export function TopBar() {
             <b>{lastMs}</b> ms
           </>
         )}
-      </span>
-
-      <span className="link-pill" data-linked={linked} data-testid="hub-pill" title={linked ? "The local hub is connected, so VoiceOS can reach this tab." : "The local hub is not running. Typing and dictation into this tab still work."}>
-        <i />
-        {linked ? "VoiceOS linked" : "Hub offline"}
       </span>
 
       <Settings />
