@@ -90,7 +90,7 @@ replaces it. If the app is already open, it does not open a second tab.
 The VoiceOS side is a local MCP server: one bundled file
 (`voiceos/integration/server.ts`) that VoiceOS starts with its own bun and
 talks to over stdio, plus a manifest (`voiceos.integration.json`) that names
-its 17 tools, 30 fast commands, the transcript hook and the speech hints.
+its 25 tools, 30 fast commands, the transcript hook and the speech hints.
 There is nothing to configure by hand: no port, no key, no JSON to edit.
 
 **VoiceOS 0.1.43 has no "Install from folder" button.** Its docs describe one,

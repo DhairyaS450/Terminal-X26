@@ -789,6 +789,10 @@ async function main() {
     check("no page errors in the app", pageErrors.length === 0, short(pageErrors, 900));
     }
 
+    // ---- The user's own reports from real dictation (also runs alone with FULL_E2E_ONLY=reports).
+    await userReports(agent);
+    check("no page errors during the user's reports", pageErrors.length === 0, short(pageErrors, 900));
+
     await page.close();
     await context.close();
   } finally {
@@ -1011,6 +1015,174 @@ async function agentTools(agent) {
   p = await part();
   check("a script past the time limit is stopped and told to use fuseAll", r.isError && /fuseAll/.test(r.text ?? "") && p.n === prior.n, short(r.text), `${(r.ms / 1000).toFixed(1)} s`);
 
+}
+
+const plainWords = (s) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * One sentence into the focused command bar, the way dictation arrives: all at once
+ * (`burst: false`, a paste) or as a fast burst of keys (`burst: true`, 8 ms a key).
+ * Waits for the bar to show the answer to these words, and times it.
+ */
+async function bar(text, { burst = false, timeout = 40000 } = {}) {
+  const t0 = performance.now();
+  if (burst) {
+    await page.locator('[data-testid="command-input"]').focus();
+    await page.keyboard.type(text, { delay: 8 });
+  } else await dictate(text);
+  const want = plainWords(text);
+  const done = await waitFor(
+    timeout,
+    () =>
+      page.evaluate((w) => {
+        const r = document.querySelector('[data-testid="command-result"]');
+        if (!r || r.getAttribute("data-phase") !== "done") return null;
+        const heard = (r.querySelector(".heard-text")?.textContent ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        if (heard !== w) return null;
+        return { say: document.querySelector('[data-testid="outcome-say"]')?.textContent ?? "", ok: r.getAttribute("data-ok") === "true", heardAs: r.querySelector('[data-testid="heard-as"]')?.textContent ?? "" };
+      }, want),
+    40,
+  );
+  const ms = performance.now() - t0;
+  return done ? { ...done, ms } : { say: await outcomeSay(), ok: false, heardAs: "", ms, timedOut: true };
+}
+
+const shelf = () => page.evaluate(() => window.spokenParts.session.parts());
+const tabs = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="part-tab"]')].map((b) => ({ open: b.getAttribute("data-open") === "true", text: b.textContent })));
+const sizeOf = (q) => (q.max ? q.max.map((v, i) => Math.round((v - q.min[i]) * 1000) / 1000) : []);
+
+/**
+ * The user's reports from real VoiceOS dictation on demo day, typed into the
+ * command bar the way dictation arrives, on a clean shelf.
+ */
+async function userReports(agent) {
+  // A clean shelf: one empty part.
+  for (let i = 0; i < 20 && (await shelf()).items.length > 1; i++) await tool(agent, "run_cad_command", { command: "delete part 1" });
+  if ((await part()).n) await tool(agent, "history", { action: "start_over" });
+  check("reports: the shelf starts with one empty part", (await shelf()).items.length === 1 && (await part()).n === 0, short(await shelf()));
+  await page.mouse.click(stage.x + 6, stage.y + stage.height - 6);
+  await settled();
+
+  // 1. One misheard word must not break a command.
+  let r = await bar("Startup plate 96x64 3 thick", { burst: true });
+  let p = await steps(1);
+  check('reports: misheard "Startup plate 96x64 3 thick" makes a 96 x 64 x 3 plate', r.ok && p.ok && sizeOf(p).join() === "96,64,3", `${short(r)} size ${sizeOf(p)}`, `${r.ms.toFixed(0)} ms: "${r.say}"`);
+  check("reports: the bar shows what the words were understood as", /understood as/i.test(r.heardAs) && /start a plate/i.test(r.heardAs) && /96/.test(r.heardAs), short(r.heardAs), r.heardAs);
+  await shot("R1-misheard-startup-plate.png");
+
+  // Steps on part 1, so opening it later has something to bring back.
+  await view(agent, "top");
+  await pointAt([-30, -20, 3]);
+  r = await bar("hole here M4");
+  p = await steps(2);
+  check("reports: part 1 gets an M4 hole", r.ok && p.ok, short(r));
+
+  // 2. A new part never throws the old one away.
+  r = await bar("start a plate 50 by 50 2 thick");
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && sizeOf(q).join() === "50,50,2" ? q : null;
+  });
+  await settled();
+  let s = await shelf();
+  check("reports: a second plate opens as part 2", r.ok && !!p && s.items.length === 2 && s.index === 1, `${short(r)} shelf ${short(s)}`, `"${r.say}"`);
+  check("reports: the first plate is kept on the shelf with its steps", /96 by 64/.test(s.items[0]?.name ?? "") && s.items[0]?.steps === 2 && /part 1 is kept/i.test(r.say), short(s));
+  const strip = await tabs();
+  check("reports: the parts strip shows two parts, the new one open", strip.length === 2 && strip[1].open && !strip[0].open, short(strip), strip.map((t) => t.text).join(" | "));
+  await shot("R2-two-parts.png");
+  r = await bar("open part 1");
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && sizeOf(q).join() === "96,64,3" && q.n === 2 ? q : null;
+  });
+  await settled();
+  s = await shelf();
+  check('reports: "open part 1" brings back 96 x 64 x 3 with its hole', r.ok && !!p && s.index === 0 && through(p, -30, -20), `${short(r)} ${short(sizeOf(await part()))}`, `"${r.say}"`);
+  await shot("R3-open-part-1.png");
+
+  // 3. The gaps a judge will hit.
+  r = await bar("make it thicker");
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && sizeOf(q)[2] > 3 + 1e-3 ? q : null;
+  });
+  await settled();
+  const t = p ? sizeOf(p)[2] : NaN;
+  check('reports: "make it thicker" with no number thickens the plate and says the new size', r.ok && !!p && new RegExp(`\\b${String(t).replace(".", "\\.")}\\b`).test(r.say), `${short(r)} thickness ${t}`, `3 -> ${t} mm: "${r.say}"`);
+  check('reports: after "make it thicker" the hole still goes through', !!p && p.ok && through(p, -30, -20), short(p && holesAt(p, p.max[2])));
+  let z = p?.max[2] ?? 3;
+  let n = (await part()).n;
+
+  await pointAt([30, -20, z]);
+  r = await bar("hole here M4");
+  p = await steps(n + 1);
+  check("reports: a second M4 hole where the mouse is", r.ok && through(p, 30, -20), short(r));
+  await pointAt([30, 20, z]);
+  r = await bar("another one here");
+  p = await steps(n + 2);
+  const m4 = holesAt(p, z).find((c) => near(c.x, -30, 0.6) && near(c.y, -20, 0.6));
+  const again = holesAt(p, z).find((c) => near(c.x, 30, 0.6) && near(c.y, 20, 0.6));
+  check('reports: "another one here" with the mouse moved makes the same hole there', r.ok && through(p, 30, 20) && !!m4 && !!again && near(again.r, m4.r, 0.01), `${short(r)} ${short(holesAt(p, z))}`, `"${r.say}"`);
+  await shot("R4-another-one-here.png");
+
+  r = await bar("get rid of that");
+  p = await steps(n + 1);
+  check('reports: "get rid of that" removes the newest hole and keeps the rest', r.ok && !holesAt(p, z).some((c) => near(c.x, 30, 0.6) && near(c.y, 20, 0.6)) && through(p, 30, -20) && through(p, -30, -20), `${short(r)} ${short(holesAt(p, z))}`, `"${r.say}"`);
+
+  await pointAt([0, 15, z]);
+  r = await bar("a small hole here");
+  p = await steps(n + 2);
+  const small = holesAt(p, z).find((c) => near(c.x, 0, 0.6) && near(c.y, 15, 0.6));
+  check('reports: "a small hole here" drills a small hole (M3 or less) where the mouse is', r.ok && !!small && small.r < (m4?.r ?? 2.2) && through(p, 0, 15), `${short(r)} ${short(small)}`, small ? `r ${small.r.toFixed(2)}: "${r.say}"` : "");
+
+  await pointAt([-30, 20, z]);
+  r = await bar("put a hole on the top");
+  p = await steps(n + 3);
+  const top = holesAt(p, p.max[2]).find((c) => near(c.x, -30, 0.6) && near(c.y, 20, 0.6));
+  check('reports: "put a hole on the top" drills into the top face', r.ok && p.ok && !!top, `${short(r)} ${short(holesAt(p, p.max[2]))}`, `"${r.say}"`);
+  await shot("R5-gaps.png");
+
+  // 4. A kit hole grid on a 160 by 120 plate, then the slow questions, timed.
+  r = await bar("start a plate 160 by 120 3 thick");
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && sizeOf(q).join() === "160,120,3" ? q : null;
+  });
+  await settled();
+  s = await shelf();
+  check("reports: a 160 x 120 plate opens as part 3, the other two kept", r.ok && !!p && s.items.length === 3 && s.index === 2, `${short(r)} ${short(s)}`);
+  await view(agent, "top");
+  await pointAt([0, 0, 3]);
+  r = await bar("add the kit hole pattern to this face");
+  p = await steps(2, 60000);
+  const kitHoles = holesAt(p, 3).length;
+  check("reports: the kit hole grid goes on the 160 x 120 plate", r.ok && p.ok && kitHoles >= 20, `${short(r)} ${kitHoles} holes`, `${kitHoles} holes in ${r.ms.toFixed(0)} ms: "${r.say}"`);
+  await shot("R6-kit-grid.png");
+  r = await bar("what is the smallest wall", { timeout: 60000 });
+  check('reports: "what is the smallest wall" on the kit grid answers in millimetres', r.ok && /\d/.test(r.say) && /millimet|mm/i.test(r.say), short(r), `${r.ms.toFixed(0)} ms: "${r.say}"`);
+  const wallMs = r.ms;
+  r = await bar("export the STL", { timeout: 60000 });
+  const stlPath = join(EXPORTS, "plate-160x120x3.stl");
+  const stl = existsSync(stlPath) ? parseStl(readFileSync(stlPath)) : null;
+  check('reports: "export the STL" of the kit grid writes a real STL', r.ok && /saved|exported/i.test(r.say) && /\.stl\b/i.test(r.say) && !!stl && stl.triangles > 100, `${short(r)} ${short(stl)} ${stlPath}`, `${r.ms.toFixed(0)} ms, ${stl?.triangles} triangles: "${r.say}"`);
+  const stlMs = r.ms;
+  console.log(`timing kit grid: smallest wall ${wallMs.toFixed(0)} ms, STL export ${stlMs.toFixed(0)} ms`);
+  await shot("R7-kit-export.png");
+
+  // The stage fallback keys refill the open part in place: pressing one again and again never fills the shelf.
+  const before = (await shelf()).items.length;
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Control+Alt+Digit2");
+    await waitFor(20000, async () => {
+      const q = await part();
+      return q.kinds.join() === "plate,hole" && q.max && sizeOf(q).join() === "96,64,3" ? q : null;
+    });
+    await settled();
+    await sleep(300);
+  }
+  p = await part();
+  s = await shelf();
+  check("reports: Ctrl+Alt+2 three times refills the open part, the shelf stays the same", s.items.length === before && p.kinds.join() === "plate,hole" && sizeOf(p).join() === "96,64,3", `${short(s)} ${short(p.kinds)} ${sizeOf(p)}`, `${s.items.length} parts`);
 }
 
 function grid() {
