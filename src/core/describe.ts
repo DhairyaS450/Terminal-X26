@@ -65,8 +65,13 @@ export function describeFeature(f: Feature, status?: StepStatus): StepText {
     case "grid":
       return { title: `${f.kit} hole grid`, detail: `${mm(f.pitch)} pitch · Ø${mm(f.dia)}${status?.count ? ` · ${status.count} holes` : ""}`, icon: "grid" };
     case "script": {
-      const nums = Object.entries(f.params).map(([k, v]) => `${k} ${mm(v)}`);
-      return { title: `Script: ${f.name}`, detail: nums.length ? nums.join(" · ") : "code", icon: "extrude" };
+      const bits = Object.entries(f.params).map(([k, v]) => `${k} ${mm(v)}`);
+      if (f.offset) bits.push(`moved ${f.offset.map((v) => mm(v)).join(", ")}`);
+      if (f.turns?.length) bits.push(`turned ${f.turns.map((t) => `${mm(t.ang)}° ${t.axis.toUpperCase()}`).join(", ")}`);
+      const copies = status?.count;
+      if (copies && copies > 1) bits.push(`× ${copies}`);
+      const title = f.mode === "add" ? `Object: ${f.name}` : f.mode === "cut" ? `Cut: ${f.name}` : `Script: ${f.name}`;
+      return { title, detail: bits.length ? bits.join(" · ") : "code", icon: f.mode === "cut" ? "cut" : "extrude" };
     }
     case "rotate":
       return { title: `Rotate ${mm(Math.abs(f.ang))}°`, detail: `about ${f.axis.toUpperCase()}, ${f.ang > 0 ? "counterclockwise" : "clockwise"}`, icon: "redo" };

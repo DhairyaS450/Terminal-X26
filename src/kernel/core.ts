@@ -663,8 +663,80 @@ function runScript(shape: Solid | null, f: ScriptFeature): Solid {
 
 const AXES: Record<RotateFeature["axis"], Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
+const middle = (b: { min: Vec3; max: Vec3 }): Vec3 => mul(add(b.min, b.max), 0.5);
+
+/**
+ * A script object put in place and copied: its turns about its own middle,
+ * its offset, then its grid, its copies around the centre line and its
+ * mirror images, all fused into one body. Consumes `body`.
+ */
+function placeBody(body: Solid, f: ScriptFeature): { shape: Solid; count: number } {
+  let s = body;
+  for (const t of f.turns ?? []) s = s.rotate(t.ang, middle(bounds(s)), AXES[t.axis]) as Solid;
+  if (f.offset) s = s.translate(f.offset[0], f.offset[1], f.offset[2]) as Solid;
+  const copies: Solid[] = [s];
+  if (f.grid) {
+    // Like a pattern of holes, the copies grow from where the object is toward the middle of the part.
+    const c = middle(bounds(s));
+    const sx = c[0] > 1e-6 ? -1 : 1;
+    const sy = c[1] > 1e-6 ? -1 : 1;
+    for (let i = 0; i < f.grid.nx; i++) {
+      for (let j = 0; j < f.grid.ny; j++) {
+        if (i || j) copies.push(s.clone().translate(sx * i * f.grid.dx, sy * j * f.grid.dy, 0) as Solid);
+      }
+    }
+  }
+  if (f.around && f.around > 1) {
+    const ring = [...copies];
+    for (let k = 1; k < f.around; k++) for (const c of ring) copies.push(c.clone().rotate((360 * k) / f.around, [0, 0, 0], [0, 0, 1]) as Solid);
+  }
+  for (const m of f.mirror ?? []) {
+    const half = [...copies];
+    for (const c of half) copies.push(c.clone().mirror(m === "x" ? "YZ" : "XZ") as Solid);
+  }
+  if (copies.length === 1) return { shape: s, count: 1 };
+  try {
+    return { shape: boolean("fuse", copies[0], copies.slice(1), true), count: copies.length };
+  } finally {
+    for (const c of copies) c.delete();
+  }
+}
+
+/** A script step: the whole part it returns, or its object put in place and fused to the part or cut from it. */
+function scriptStep(shape: Solid | null, f: ScriptFeature): { shape: Solid; count?: number } {
+  const out = runScript(shape, f);
+  if (!f.mode || f.mode === "replace") return { shape: out };
+  if (f.mode === "cut" && !shape) {
+    out.delete();
+    throw new StepError('There is no part to cut from yet. Make the part first, or use mode "add".');
+  }
+  if (shape) {
+    // The old way, base.fuse(...), handed back as an object would make the whole part one movable lump.
+    const pb = bounds(shape);
+    const ob = bounds(out);
+    const covers = [0, 1, 2].every((i) => ob.min[i] <= pb.min[i] + 1e-3 && ob.max[i] >= pb.max[i] - 1e-3);
+    if (covers && volumeOf(out) >= volumeOf(shape) * 0.999) {
+      out.delete();
+      throw new StepError(`With mode "${f.mode}" return only the new body (for example return rib), not base.fuse(rib) or base.cut(rib): Spoken Parts ${f.mode === "add" ? "fuses it to" : "cuts it from"} the part itself.`);
+    }
+  }
+  const placed = placeBody(out, f);
+  if (!shape) return placed;
+  let result: Solid;
+  try {
+    result = boolean(f.mode === "add" ? "fuse" : "cut", shape, [placed.shape], true);
+  } finally {
+    placed.shape.delete();
+  }
+  if (f.mode === "add" && solidCount(result) > solidCount(shape)) {
+    result.delete();
+    throw new StepError(`The ${f.name} object does not touch the part, so it would float on its own. Move it (or a copy) so it touches or sinks into the part.`);
+  }
+  return { shape: result, count: placed.count };
+}
+
 function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature>): { shape: Solid; count?: number } {
-  if (f.kind === "script") return { shape: runScript(shape, f) };
+  if (f.kind === "script") return scriptStep(shape, f);
   if (f.kind === "plate") return { shape: r.makeBaseBox(f.w, f.d, f.t) };
   if (f.kind === "disc") return { shape: r.makeCylinder(f.dia / 2, f.t) };
   if (f.kind === "lbracket") {
@@ -838,7 +910,7 @@ function solidCount(s: Solid): number {
 
 /** A cut must remove something and leave one whole part. */
 function checkCut(before: Solid, after: Solid, f: Feature): void {
-  const isCut = CUTS.has(f.kind) || (f.kind === "extrude" && f.dist < 0);
+  const isCut = CUTS.has(f.kind) || (f.kind === "extrude" && f.dist < 0) || (f.kind === "script" && f.mode === "cut");
   if (!isCut) return;
   const v = volumeOf(after);
   const solids = solidCount(after);

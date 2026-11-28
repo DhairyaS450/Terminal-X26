@@ -124,7 +124,7 @@
     "run_script": {
       "args": {
         "name": "boss",
-        "code": "const boss = makeCylinder(params.r, params.h).translate(30, 20, 3); return base.fuse(boss);",
+        "code": "return makeCylinder(params.r, params.h, [30, 20, 3]);",
         "params": "{\"r\": 4, \"h\": 6}"
       },
       "expectedGlanceBlocks": 3

@@ -859,7 +859,7 @@ async function agentTools(agent) {
   check("add_hole with face_id drills at that face's centre", !r.isError && p.ok && !!centre && near(centre.r, 3, 0.01), short(r.text), short(holesAt(p, 4)));
 
   // A script step: a round boss on the top face, its sizes in params.
-  const code = "const boss = makeCylinder(params.r, params.h).translate(params.x, 0, 4); return base.fuse(boss);";
+  const code = "return makeCylinder(params.r, params.h, [params.x, 0, 4]);";
   r = await tool(agent, "run_script", { name: "boss", code, params: { r: 6, h: 10, x: 25 } });
   p = await steps(4);
   check("run_script adds a step and the part grows by the boss", !r.isError && p.ok && p.kinds[3] === "script" && near(p.max[2], 14, 1e-3), short(r.text), `max z ${p.max?.[2]}`);
@@ -879,12 +879,12 @@ async function agentTools(agent) {
   check("a broken script fails with the reason and changes nothing", r.isError && /script failed/i.test(r.text ?? "") && /drawNothing/.test(r.text ?? "") && p.n === 4, short(r.text));
   r = await tool(agent, "run_script", { name: "empty", code: "const a = 1;" });
   check("a script that returns no solid says so", r.isError && /returned nothing/i.test(r.text ?? ""), short(r.text));
-  r = await tool(agent, "run_script", { name: "reuse", code: "const b = makeBox([-30, -5, 4], [-20, 5, 8]); const moved = b.translate(0, 10, 0); return base.fuse(b);" });
+  r = await tool(agent, "run_script", { name: "reuse", code: "const b = makeBox([-30, -5, 4], [-20, 5, 8]); const moved = b.translate(0, 10, 0); return b;" });
   check("a script that reuses a freed shape is told to clone it", r.isError && /\.clone\(\)/.test(r.text ?? ""), short(r.text));
 
   // Text: the kernel loads a font, so a script can engrave letters into the top.
   const solid = (await part()).volume;
-  r = await tool(agent, "run_script", { name: "label", code: 'return base.cut(drawText("V2", { fontSize: 10 }).translate(-28, -4).sketchOnPlane("XY", 4).extrude(-1));' });
+  r = await tool(agent, "run_script", { name: "label", mode: "cut", code: 'return drawText("V2", { fontSize: 10 }).translate(-28, -4).sketchOnPlane("XY", 4).extrude(-1);' });
   p = await steps(5);
   check("run_script engraves text into the top face", !r.isError && p.ok && p.volume < solid - 5 && near(p.max[2], 20, 1e-3), short(r.text), `volume ${solid.toFixed(0)} -> ${p.volume.toFixed(0)}`);
   await tool(agent, "history", { action: "undo" });
@@ -944,6 +944,55 @@ async function agentTools(agent) {
   });
   const built = await part();
   check("rotate_part spins a slot in place", !r.isError && !!p && built.ok && built.n === 5, short(r.text), short(p));
+
+  // Objects: the boss made by run_script (step 4) is its own thing, so it can be changed after it is made.
+  await tool(agent, "history", { action: "undo" });
+  await tool(agent, "history", { action: "undo" });
+  p = await steps(4);
+  const objectOf = async () => (await tool(agent, "get_part_state", {})).json?.results?.[0]?.data?.objects?.[0];
+  let o = await objectOf();
+  check("get_part_state lists the boss as an object", o?.step === 4 && o?.name === "boss" && o?.mode === "add", short(o));
+  const mid = (q, i) => (q.min[i] + q.max[i]) / 2;
+  const ext = (q, i) => q.max[i] - q.min[i];
+
+  r = await tool(agent, "edit_feature", { action: "move", step: 4, direction: "left", distance: 10 });
+  await settled();
+  o = await objectOf();
+  check("edit_feature moves an object", !r.isError && !!o?.min && near(mid(o, 0), 15, 0.05) && (await part()).n === 4, short(r.text), short(o));
+
+  r = await tool(agent, "edit_feature", { action: "move", step: 4, direction: "lower", distance: 2 });
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && near(q.max[2], 18, 1e-3) ? q : null;
+  });
+  check("edit_feature lowers an object into the part", !r.isError && !!p, short(r.text), `max z ${p?.max?.[2]}`);
+  r = await tool(agent, "edit_feature", { action: "move", step: 4, direction: "raise", distance: 30 });
+  p = await part();
+  check("an object moved off the part is refused, and says why", r.isError && /does not touch/i.test(r.text ?? "") && near(p.max[2], 18, 1e-3), short(r.text));
+
+  r = await tool(agent, "run_script", { step: 4, code: "return makeBox([params.x - 5, -5, 4], [params.x + 5, 5, 4 + params.h]);" });
+  await settled();
+  o = await objectOf();
+  p = await part();
+  check("run_script with step replaces an object's code in place, keeping its move", !r.isError && p.n === 4 && p.ok && near(ext(o, 0), 10, 0.05) && near(mid(o, 0), 15, 0.05) && near(p.max[2], 18, 1e-3), short(r.text), short(o));
+
+  r = await tool(agent, "rotate_part", { degrees: 45, feature: "object" });
+  await settled();
+  o = await objectOf();
+  check("rotate_part turns an object about its own middle", !r.isError && near(ext(o, 0), 10 * Math.SQRT2, 0.05) && near(mid(o, 0), 15, 0.05), short(r.text), short(o));
+
+  r = await tool(agent, "pattern_feature", { count_x: 1, count_y: 2, spacing_y: 15, feature: "object" });
+  await settled();
+  o = await objectOf();
+  p = await part();
+  check("pattern_feature repeats an object, as part of the object", !r.isError && p.n === 4 && p.counts[3] === 2 && near(ext(o, 1), 10 * Math.SQRT2 + 15, 0.05), short(r.text), short(o));
+
+  r = await tool(agent, "pattern_feature", { mirror: "x", feature: "object" });
+  await settled();
+  o = await objectOf();
+  p = await part();
+  check("pattern_feature mirrors an object to the other side", !r.isError && p.ok && p.counts[3] === 4 && near(o.min[0], -15 - 5 * Math.SQRT2, 0.05), short(r.text), short(o));
+  await shot("T-objects.png");
 
 }
 
