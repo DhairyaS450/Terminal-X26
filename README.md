@@ -239,41 +239,42 @@ are millimetres ("mil" and "mm" both work).
 
 ## Tests
 
+Only the two ends of the chain are tested: what goes in (a sentence, the
+mouse) and what comes out (the part, the reply, the exported files).
+
 ```
-npx tsc --noEmit
-npx vitest run                                   # all unit and engine tests
-npx vitest run tests/tools.test.ts --reporter=dot   # tools, intents, gate, realistic model calls
-node tests/hub.test.mjs                          # the hub, on port 4599, plus the built VoiceOS server
-node voiceos/build.mjs                           # rebuild voiceos/integration (validates the manifest)
-node voiceos/validate.mjs                        # manifest against the VoiceOS rules
-node voiceos/verify.mjs --mock-hub               # real MCP to the built server with a stand-in hub (port 4598)
-node voiceos/verify.mjs                          # the same against the running app (replaces the part)
-E2E_PORT=4614 node voiceos/e2e.mjs               # whole chain: real hub, headless Chrome, the built server
-node tests/shell.e2e.mjs                         # the web app shell in Chrome
-npm run e2e                                      # the whole product on port 4631, both demo routes, nothing mocked
-npm run sim                                      # the VoiceOS simulator (ports 4632 and 5296), see below
-npm run sim -- --agent                           # the same, plus 12 turns by the Claude Code CLI as the agent
+npm run build                        # first: the e2e runs the built dist/ and voiceos/integration
+npm run e2e                          # the whole product on port 4631, both demo routes, nothing mocked
+node voiceos/verify.mjs --mock-hub   # real MCP to the built server with a stand-in hub (port 4598)
+node voiceos/verify.mjs              # the same against the running app (replaces the part)
+npx tsc --noEmit                     # types
 ```
 
-**The VoiceOS simulator** (`tests/sim/`) is the closest stand-in for VoiceOS
-that runs here. It starts the real hub on the built `dist/`, the app in
-headless Chrome at 1440x900, and the built integration exactly as VoiceOS
-launches it (its own bun, `server.ts`, preferences as env vars). It moves the
-real mouse to projected 3D points or clicks edges, waits as long as the
-sentence would take to say, and delivers it the way VoiceOS does: the
-transcript hook with the HookBus's hard, shared 500 ms budget (code copied
-from the app's SDK), then a fast intent (an offline matcher over the
-manifest's intents, arguments checked against the tool schema), then the
-agent (scripted calls, or the Claude Code CLI with `--agent`). A tool with a
-confirmation card shows its bound arguments and is approved, or declined.
-Dictation on Windows is pasted into the command bar (the dictation hook is
-not called there). It runs the demo, every spec sentence and a judge's turn on
-three routes (Dictation, Agent Mode with Fast commands, Agent Mode without),
-transcript variants ("M 4", "2 millimeters", "96 x 64", numbers as words),
-and faults: another app in front, 30 everyday sentences, the hub stopped, no
-tab, a slow hub and a missed hook deadline, hook plus paste of one sentence,
-a reload and two tabs. Results: `tests/out/sim/report.md` and `report.json`,
-a screenshot per demo step. Exit code 0 only when every required check passed.
+`npm run e2e` drives the real app in headless Chrome through the built VoiceOS
+server: it runs the demo once through the transcript hook and once through the
+agent's tool calls, and checks the geometry, the replies and the files on disk.
+Screenshots and exports land in `tests/out/e2e/`.
+
+## Checking how well VoiceOS's model understands you
+
+The VoiceOS server keeps a command log at `.spoken-parts/voiceos-turns.jsonl`
+in your user folder. For each Agent Mode sentence Spoken Parts took part in, it
+records what was said, every tool call VoiceOS made for it (a fast intent or
+the agent) with the arguments exactly as the model sent them, and whether
+those match what the app's own parser makes of the same sentence. Sentences
+meant for other apps are never written. Turn it off with **Keep a command
+log** in the Spoken Parts settings in VoiceOS.
+
+To test the model rather than the parser, switch **Fast commands** off: then
+no sentence is run by the hook, and every one goes through VoiceOS's model.
+
+```
+node voiceos/turns.mjs             # every call: said, model, SAME / DIFFERS / PARSER_NO, reply
+node voiceos/turns.mjs --last 20
+```
+
+Test runs (`verify`, `e2e`) write no log unless
+`SPOKEN_PARTS_TURN_LOG` names a file.
 
 ## Troubleshooting
 
@@ -300,8 +301,8 @@ a screenshot per demo step. Exit code 0 only when every required check passed.
 ## Not yet verified against real VoiceOS
 
 These were checked against the VoiceOS SDK code, its docs and the installed
-app's files, with VoiceOS's own bun, and end to end in the simulator
-(`npm run sim`), but not inside a running VoiceOS. The simulator copies the
+app's files, with VoiceOS's own bun, and end to end in a VoiceOS simulator
+(since removed), but not inside a running VoiceOS. The simulator copies the
 HookBus (payloads, budgets, app filters, fail-open) from the app's code; what
 it cannot copy is stood in for, and those stand-ins are the open questions:
 

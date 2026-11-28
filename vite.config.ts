@@ -16,5 +16,4 @@ export default defineConfig({
       "/ws": { target: HUB, ws: true, changeOrigin: false },
     },
   },
-  test: { include: ["tests/**/*.test.ts"], testTimeout: 60000, hookTimeout: 60000, pool: "forks" },
-} as never);
+});

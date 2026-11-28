@@ -19,6 +19,7 @@ import type { Command, GlanceBlock } from "../../src/core/types";
 import { contextText, noteCard, resultCard, stateCard, stateData } from "./cards";
 import { clip } from "./glance";
 import { ensureTab, hasTab, howToStart, HubError, hubExec, hubMark, hubPort, hubStatus, hubUrl, NOT_OPEN, openStatus, staleHubMessage } from "./hub";
+import { rawToolCall, replyText, TurnLog, turnLogPath } from "./turnlog";
 
 // Set by voiceos/build.mjs; absent when the source is run unbundled.
 declare const __SPOKEN_PARTS_VERSION__: string | undefined;
@@ -51,6 +52,20 @@ function raisePriority(): string {
   }
 }
 const PRIORITY = raisePriority();
+
+/** What VoiceOS's model sent for each sentence, next to what the parser makes of it; see turnlog.ts. */
+const turnLog = new TurnLog(turnLogPath(), Date.now, (message) => log(`turn log not written: ${message}`));
+
+// The arguments of each tools/call as they came over the wire, by request id, before the SDK reads
+// them. Filled by the transport wrapper at the bottom of this file, emptied by the tool that runs.
+const rawArgs = new Map<string | number, unknown>();
+const CAD_TOOLS = new Set(TOOLS.map((t) => t.name));
+
+function takeRawArgs(id: string | number): unknown {
+  const args = rawArgs.get(id);
+  rawArgs.delete(id);
+  return args;
+}
 
 // ------------------------------------------------------------------ tool results
 
@@ -370,6 +385,7 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
   // A new transcript is a new turn: whatever the hook ran for the last one is no longer a duplicate.
   hookTurn = null;
   turnFront = transcript ? { at: Date.now(), front: hookApp(payload.frontmostApp), namesApp: /\bspoken ?parts?\b/i.test(transcript) } : null;
+  turnLog.startTurn(transcript, hookApp(payload.frontmostApp), fastCommandsOn());
   if (!transcript) return {};
 
   // Before anything else, and whoever ends up running the sentence: the person has just stopped
@@ -505,14 +521,31 @@ const server = new McpServer(
 );
 
 for (const tool of TOOLS) {
-  server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: zodShape(tool) }, (args: Record<string, unknown>) => runTool(tool, args));
+  server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: zodShape(tool) }, async (args: Record<string, unknown>, extra: { requestId: string | number }) => {
+    const t0 = performance.now();
+    const raw = takeRawArgs(extra.requestId);
+    const result = await runTool(tool, args);
+    turnLog.toolCall({ tool: tool.name, rawArgs: raw, args, ok: !result.isError, reply: replyText(result), ms: ms(t0) });
+    return result;
+  });
 }
 
 const hookInput = { payload_json: z.string().describe("The hook payload from VoiceOS, as a JSON string.") };
 server.registerTool(
   HOOK_TOOLS.transcript,
   { title: "Transcript hook", description: "Called by VoiceOS with what the user said in Agent Mode, before the agent runs. Not for the agent to call.", inputSchema: hookInput },
-  ({ payload_json }: { payload_json: string }) => hookAnswer(HOOK_TOOLS.transcript, () => onTranscript(payload_json)),
+  async ({ payload_json }: { payload_json: string }) => {
+    let decision = "continue";
+    let reason: string | undefined;
+    const answer = await hookAnswer(HOOK_TOOLS.transcript, async () => {
+      const result = await onTranscript(payload_json);
+      decision = result.decision ?? "continue";
+      reason = result.reason;
+      return result;
+    });
+    turnLog.hookOutcome(decision, reason);
+    return answer;
+  },
 );
 server.registerTool(
   HOOK_TOOLS.dictation,
@@ -524,8 +557,19 @@ server.registerTool(
 process.stdin.on("end", () => process.exit(0));
 process.stdin.on("close", () => process.exit(0));
 
-await server.connect(new StdioServerTransport());
-log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCommandsOn() ? "on" : "off"}, priority ${PRIORITY}`);
+const transport = new StdioServerTransport();
+await server.connect(transport);
+// Keep each CAD tool call's arguments as sent, for the turn log: the handler only sees them after zod.
+const deliver = transport.onmessage;
+transport.onmessage = (message) => {
+  const call = turnLog.file ? rawToolCall(message) : null;
+  if (call && CAD_TOOLS.has(call.name)) {
+    if (rawArgs.size > 100) rawArgs.clear();
+    rawArgs.set(call.id, call.args);
+  }
+  deliver?.(message);
+};
+log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCommandsOn() ? "on" : "off"}, priority ${PRIORITY}, turn log ${turnLog.file ?? "off"}`);
 
 // Warm the parser and the hub connection so the first hook call is as fast as the rest.
 parse("fillet these 2 mil");

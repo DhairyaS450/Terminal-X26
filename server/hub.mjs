@@ -20,7 +20,7 @@ import { WebSocketServer } from "ws";
 export const DEFAULT_PORT = 4517;
 export const HUB_HEADER = "x-spoken-parts";
 export const DEV_URL = "http://localhost:5273";
-/** Same number as PROTOCOL in src/core/protocol.ts (tests/hub.test.mjs checks they agree). */
+/** Same number as PROTOCOL in src/core/protocol.ts (voiceos/verify.mjs checks they agree). */
 export const PROTOCOL = 3;
 
 const HOST = "127.0.0.1";

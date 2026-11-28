@@ -27,6 +27,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { chromium } from "playwright-core";
 import { validateGlance } from "../../voiceos/validate.mjs";
 
+// Test runs must not write into the real command log in the user folder (voiceos/src/turnlog.ts).
+process.env.SPOKEN_PARTS_TURN_LOG ??= "off";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const OUT = join(ROOT, "tests", "out", "e2e");

@@ -1438,6 +1438,8 @@ export const HOOK_TOOLS = { transcript: "voiceos_hook_transcript", dictation: "v
 
 /** The preference that switches the hook handling off. Arrives as an environment variable. */
 export const FAST_COMMANDS_PREF = "FAST_COMMANDS";
+/** The preference (and environment variable) for the turn log, voiceos/src/turnlog.ts: on, off, or a file path. */
+export const TURN_LOG_PREF = "SPOKEN_PARTS_TURN_LOG";
 export const PORT_ENV = "SPOKEN_PARTS_PORT";
 /** The one host the integration server ever calls: the hub on this computer. */
 export const HUB_HOST = "127.0.0.1";
@@ -1582,6 +1584,13 @@ export function buildManifest(opts: { version: string }): Record<string, unknown
         name: FAST_COMMANDS_PREF,
         title: "Fast commands",
         description: "Run short CAD commands the moment you stop speaking, while the Spoken Parts tab is open. Off sends everything through the agent.",
+        type: "boolean",
+        default: true,
+      },
+      {
+        name: TURN_LOG_PREF,
+        title: "Keep a command log",
+        description: "Write each CAD sentence and the tool calls VoiceOS made for it to .spoken-parts/voiceos-turns.jsonl in your user folder, to check how well commands are understood. Only sentences Spoken Parts took part in. Stays on this computer.",
         type: "boolean",
         default: true,
       },
