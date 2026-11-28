@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- A plate with a drilled hole; the rest of the plate is cut into a voice waveform. -->
+  <rect width="256" height="256" rx="58" fill="#14171c"/>
+  <rect x="36" y="70" width="184" height="116" rx="20" fill="#ffb020"/>
+  <circle cx="82" cy="128" r="21" fill="#14171c"/>
+  <g fill="#14171c">
+    <rect x="123" y="111" width="13" height="34" rx="6.5"/>
+    <rect x="146" y="93" width="13" height="70" rx="6.5"/>
+    <rect x="169" y="104" width="13" height="48" rx="6.5"/>
+    <rect x="192" y="117" width="13" height="22" rx="6.5"/>
+  </g>
+</svg>

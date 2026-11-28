@@ -1,0 +1,7 @@
+node_modules
+dist
+exports
+*.log
+.DS_Store
+tests/out
+.vitest

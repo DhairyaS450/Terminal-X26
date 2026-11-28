@@ -1,0 +1,236 @@
+# Spoken Parts
+
+Voice-first CAD for plates and brackets, driven by VoiceOS.
+
+The mouse says **where**, the voice says **what** and **how much**. Hover a face
+and say "extrude this 20". Click a few edges and say "fillet these, 2 mil".
+Point and say "hole here, M4". Every step stays a parameter you can change
+later ("make that hole M5", "make it 10 longer"), and one word undoes it.
+
+## How it fits together
+
+```
+VoiceOS --stdio MCP--> voiceos/integration/server.ts --HTTP--> server/hub.mjs --WebSocket--> browser tab
+```
+
+- **The browser tab** owns everything: the 3D scene, what is under the cursor,
+  the feature list and the geometry kernel (OpenCascade through replicad, in a
+  worker). Every route ends in the same place: typed text, dictation pasted
+  into the command bar, agent tools, fast intents and hooks all become the same
+  `Command` objects, run by one `Session` through `handleExec`
+  (`src/app/exec.ts`).
+- **The hub** (`server/hub.mjs`) is a small local relay on
+  `http://127.0.0.1:4517`. It serves the built app, keeps a WebSocket to each
+  open tab and gives the VoiceOS server an HTTP API (`/api/status`,
+  `/api/exec`, `/api/mark`, `/api/files`, `/api/open`, `/api/quit`). Exports
+  are saved to the `Spoken Parts` folder in your Documents (the one Explorer
+  shows, OneDrive included); the hub prints the folder when it starts.
+- **The VoiceOS server** (`voiceos/src/server.ts`, bundled to
+  `voiceos/integration/server.ts`) is an MCP server that VoiceOS starts with
+  its own bun. It holds no CAD state. It answers tool calls, fast intents and
+  the transcript hook by sending commands to the hub.
+- **The parser** (`src/core/parser.ts`) turns speech into commands with no
+  model in the loop. The hook uses it, so a sentence runs the moment you stop
+  talking.
+
+## Run it
+
+```
+npm install
+npm run build
+npm start
+```
+
+`npm run build` builds the web app into `dist/` and the VoiceOS folder into
+`voiceos/integration/`. `npm start` starts the hub and opens the app in your
+browser. If an older hub from a previous build is still running, `npm start`
+replaces it. If the app is already open, it does not open a second tab.
+
+## Install into VoiceOS
+
+1. `npm run build` (once, and after every change).
+2. In VoiceOS: **Settings -> Agent Mode -> Integrations -> Install from folder**,
+   and pick `C:\Coding\spoken-parts\voiceos\integration`.
+3. After every rebuild, press **Reload** on the Spoken Parts page in VoiceOS.
+   `node voiceos/verify.mjs --mock-hub` fails when the folder is older than
+   its sources, and the VoiceOS log shows the build in the `ready:` line.
+
+## Three ways to talk to it
+
+1. **Dictation into the command bar.** Click the command bar (or press `/`),
+   hold your VoiceOS dictation key and speak. VoiceOS types the words in and
+   the app runs them. Dictation is unlimited on the free plan, so this is the
+   path for the demo. On Windows this is the only way dictation reaches the app:
+   VoiceOS 0.1.43 sends no app id there, so the dictation hook never fires.
+2. **Agent Mode, answered by the hook.** Say a CAD sentence to VoiceOS Agent
+   Mode. The transcript hook parses it with no model, runs it in the open tab
+   and answers in the notch before the agent starts. It takes a sentence only
+   when the Spoken Parts tab has focus, or is on screen with a browser in
+   front. Bare generic words ("undo", "top", "never mind", "how big is it")
+   need the tab focused, because they could be meant for something else.
+3. **Agent Mode through tools and fast intents.** Anything the hook leaves
+   (a vague request, an export with a destination such as "send it to the build
+   channel") goes to the VoiceOS agent, which calls the Spoken Parts tools, or
+   to a fast intent. Only "start a plate ..." or "open Spoken Parts" may start
+   the app; any other tool call while the app is closed answers "Spoken Parts
+   is not open" and opens nothing.
+
+**Hands-free mode.** VoiceOS hands-free mode sends one long recording as one
+text, so the app sees only one pointer position for it. Say one pointed command
+per pause ("hole here, M4", pause, move, "hole here, M4"), never two "here"s in
+one breath.
+
+## The 75-second demo
+
+Before you start:
+
+- `npm start`; the tab is open, focused and the only Spoken Parts tab.
+- VoiceOS: Spoken Parts installed and reloaded after the last build, **Fast
+  commands** on, Slack connected in Agent Mode.
+- Chrome allows downloads for `127.0.0.1:4517` (the first export asks).
+- Run `node voiceos/verify.mjs` once against the running app (it replaces the
+  part; reload checkpoint 1 afterwards).
+
+| # | Mouse | Say (Dictation into the command bar, unless noted) |
+| --- | --- | --- |
+| 0 | | "Start the clock." |
+| 1 | | "Start a plate, 96 by 64, 3 thick." |
+| 2 | point near the lower left corner | "Hole here, M4." |
+| 3 | | "Pattern it 2 by 2, 48 by 32." |
+| 4 | | "Fillet the corners, 4." |
+| 5 | | "Slot in the centre, 20 by 6." |
+| 6 | | "Chamfer the top edges, half a mil." |
+| 7 | | "How much does it weigh in aluminium?" |
+| 8 | | "What is the smallest wall?" |
+| 9 | | Agent Mode: "Export the STL and send it to the build channel." Confirm the card. |
+| 10 | | "Stop the clock." |
+
+**Fallback keys.** If a step goes wrong, press **Ctrl+Alt+N** to load the part
+as it stands after step N (1 to 6), then carry on with the next line. "Undo"
+also works. The clock is also on **Ctrl+Alt+T** and clickable in the top bar.
+
+**If the send fails on stage:** the files are already saved (the card and the
+toast name the folder). Say "the STL is in Documents, Spoken Parts" and move on.
+
+## "Why VoiceOS and not a mic button?"
+
+A mic button only hears you while its page has focus, and it needs a model to
+understand anything. VoiceOS hears you everywhere, types into any field, and
+gives the app the sentence before any model runs, so "fillet these, 2 mil" is
+done in a few milliseconds by a parser, with your hand still on the mouse. And
+when you say "send it to the build channel", the same voice reaches Slack, Drive
+and Gmail through VoiceOS, which a web page never could.
+
+## What you can say
+
+- **Make:** "start a plate 96 by 64, 3 thick", "make me an L-bracket with four M4 holes", "new disc 60 across, 4 thick"
+- **Push and pull:** "extrude this 20", "pull this up 5", "cut this 2 deep"
+- **Holes:** "hole here, M4", "put a 5 mil hole here", "M3 holes in the corners", "tapped M3 hole in the centre", "counterbored M5 hole here"
+- **Slots and pockets:** "slot here 20 by 5", "slot in the centre, 20 by 6", "cut a window 40 by 20 here"
+- **Patterns:** "pattern that 4 by 3 at 8", "pattern it 2 by 2, 48 by 32", "pattern that hole 6 times around the centre"
+- **Edges:** "fillet these, 2 mil", "fillet the corners 4", "chamfer the top edges, half a mil", "chamfer all the edges 1"
+- **Kits and motors:** "add the kit hole pattern to this face", "use the goBILDA kit", "NEMA 17 mount in the centre"
+- **Change:** "make it 10 longer", "change the thickness to 5", "make that hole M5", "make this hole M5", "move this hole 5 left", "delete this"
+- **History:** "undo", "undo that twice", "redo", "go back to before the fillet", "start over"
+- **View:** "top view", "iso view", "flip it over", "zoom to fit", "x-ray", "wireframe", "section through the middle", "spin it"
+- **Ask:** "how much does it weigh in aluminium", "how big is it", "will it fit on a 220 by 220 bed", "what is the smallest wall"
+- **Export:** "export the STL", "export the STL and the DXF", Agent Mode: "export the STEP and send it to the build channel"
+- **Clock:** "start the clock", "stop the clock", "reset the clock"
+
+"This" means what is under the cursor; "these" means your selection. All sizes
+are millimetres ("mil" and "mm" both work).
+
+## Tests
+
+```
+npx tsc --noEmit
+npx vitest run                                   # all unit and engine tests
+npx vitest run tests/tools.test.ts --reporter=dot   # tools, intents, gate, realistic model calls
+node tests/hub.test.mjs                          # the hub, on port 4599, plus the built VoiceOS server
+node voiceos/build.mjs                           # rebuild voiceos/integration (validates the manifest)
+node voiceos/validate.mjs                        # manifest against the VoiceOS rules
+node voiceos/verify.mjs --mock-hub               # real MCP to the built server with a stand-in hub (port 4598)
+node voiceos/verify.mjs                          # the same against the running app (replaces the part)
+E2E_PORT=4614 node voiceos/e2e.mjs               # whole chain: real hub, headless Chrome, the built server
+node tests/shell.e2e.mjs                         # the web app shell in Chrome
+npm run e2e                                      # the whole product on port 4631, both demo routes, nothing mocked
+npm run sim                                      # the VoiceOS simulator (ports 4632 and 5296), see below
+npm run sim -- --agent                           # the same, plus 12 turns by the Claude Code CLI as the agent
+```
+
+**The VoiceOS simulator** (`tests/sim/`) is the closest stand-in for VoiceOS
+that runs here. It starts the real hub on the built `dist/`, the app in
+headless Chrome at 1440x900, and the built integration exactly as VoiceOS
+launches it (its own bun, `server.ts`, preferences as env vars). It moves the
+real mouse to projected 3D points or clicks edges, waits as long as the
+sentence would take to say, and delivers it the way VoiceOS does: the
+transcript hook with the HookBus's hard, shared 500 ms budget (code copied
+from the app's SDK), then a fast intent (an offline matcher over the
+manifest's intents, arguments checked against the tool schema), then the
+agent (scripted calls, or the Claude Code CLI with `--agent`). A tool with a
+confirmation card shows its bound arguments and is approved, or declined.
+Dictation on Windows is pasted into the command bar (the dictation hook is
+not called there). It runs the demo, every spec sentence and a judge's turn on
+three routes (Dictation, Agent Mode with Fast commands, Agent Mode without),
+transcript variants ("M 4", "2 millimeters", "96 x 64", numbers as words),
+and faults: another app in front, 30 everyday sentences, the hub stopped, no
+tab, a slow hub and a missed hook deadline, hook plus paste of one sentence,
+a reload and two tabs. Results: `tests/out/sim/report.md` and `report.json`,
+a screenshot per demo step. Exit code 0 only when every required check passed.
+
+## Troubleshooting
+
+- **"Spoken Parts is not open."** Say "open Spoken Parts" or "start a plate 96
+  by 64", or run `npm start`.
+- **"An older Spoken Parts hub is still running."** Run `npm start`; it stops
+  the old hub and starts the current one.
+- **Commands from VoiceOS do nothing, typed ones work.** Rebuild with
+  `npm run build`, press Reload in VoiceOS, and check that the tab has focus.
+  With the tab only on screen, generic words ("undo", "top") are left alone on
+  purpose.
+- **The notch says "Working on ...".** The app took longer than the hook may
+  wait; the result appears in the tab. A measurement or an export that is late
+  is handed to the agent, which shows the card.
+- **"Spoken Parts is still working on an earlier command."** A command timed
+  out but is still running in the tab. Wait for it, then say the next one. A
+  command that timed out is never run later.
+- **Exports are not where you looked.** The hub prints the folder at start;
+  the card and the toast show the full path.
+- **Two tabs.** Close one. The hub never opens a second tab while one is
+  connected, and after a restart it waits up to 10 s for the old tab to
+  reconnect before opening a new one.
+
+## Not yet verified against real VoiceOS
+
+These were checked against the VoiceOS SDK code, its docs and the installed
+app's files, with VoiceOS's own bun, and end to end in the simulator
+(`npm run sim`), but not inside a running VoiceOS. The simulator copies the
+HookBus (payloads, budgets, app filters, fail-open) from the app's code; what
+it cannot copy is stood in for, and those stand-ins are the open questions:
+
+- The integration has not been installed and reloaded in the real app this
+  round; hook payloads come from reading the app's code and log.
+- How Windows dictation types into the field. The simulator tried a Ctrl+V
+  paste, one injected text event and per-character typing at 8 and 25 ms a
+  character: all four run by themselves, once. A slower typist pace than
+  that, or a paste the page never sees, is untested.
+- The fast-intent selector is a model in VoiceOS; the simulator uses a strict
+  template matcher. Which intent the real selector picks for a sentence, and
+  whether it picks one at all for words meant for another app, is unknown.
+  The server now refuses a generic change ("undo", "top view") that arrives
+  as a tool call when the sentence was said with a non-browser app in front
+  and the tab not focused, and says why.
+- The agent is the Claude Code CLI in the simulator, not VoiceOS's model.
+- What VoiceOS tells the model after a declined confirmation card.
+- Whether the Spoken Parts tab still reports focus while the VoiceOS overlay is
+  up. If it does not, generic words in Agent Mode go to the fast intents and the
+  agent instead of the hook (slower, still correct).
+- The Slack hand-off: whether the Slack tool attaches a local file from the
+  `paths` we return, or only posts the message. Rehearse the send three times.
+- Whether the fast-intent selector picks the two-spacing pattern intent for
+  "pattern that 2 by 2 at 48 by 32".
+- How Chrome on Windows is named in the hook payload ("chrome" or the site's
+  domain). Both are handled.
+- Background export tools: not added. Exports finish in a few seconds, and a
+  background tool returns before the files exist, so the send chain could not
+  attach them in the same turn.

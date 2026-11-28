@@ -1,0 +1,1858 @@
+{
+  "schemaVersion": 1,
+  "id": "com.spokenparts.cad",
+  "version": "0.1.0",
+  "name": "Spoken Parts",
+  "summary": "Voice CAD for plates and brackets. Listens to your agent requests and browser dictation to run CAD commands in its open tab.",
+  "description": "Model plates and brackets by voice. The mouse says where, your voice says what and how much.\n\nHover a face and say \"extrude this 20\". Click a few edges and say \"fillet these, 2 mil\". Point and say \"hole here, M4\". Then \"pattern that 4 by 3 at 8\", \"how much does it weigh in aluminium\" and \"export the STL\".\n\nEvery step is a parameter you can change later (\"make it 10 longer\", \"make that hole M5\") and one word undoes it.\n\n**What it hears.** This app is given what you say to VoiceOS in Agent Mode, and what you dictate while a web browser is in front. It acts only on CAD commands, and only while the Spoken Parts tab has focus or is on screen with a browser in front; then the command runs at once, without waiting for the agent. Everything else is passed on untouched. It talks only to the Spoken Parts app on this computer (127.0.0.1); nothing leaves it. Turn this off any time with the Fast commands switch or the Transcript access toggle.",
+  "icon": "icon.png",
+  "categories": [
+    "Design",
+    "Engineering",
+    "Productivity"
+  ],
+  "supportedPlatforms": [
+    "darwin",
+    "win32"
+  ],
+  "publisher": {
+    "id": "spokenparts",
+    "name": "Spoken Parts"
+  },
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "bun",
+    "args": [
+      "server.ts"
+    ]
+  },
+  "permissions": [
+    {
+      "kind": "transcript",
+      "scope": "all"
+    },
+    {
+      "kind": "network",
+      "domains": [
+        "127.0.0.1"
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "FAST_COMMANDS",
+      "title": "Fast commands",
+      "description": "Run short CAD commands the moment you stop speaking, while the Spoken Parts tab is open. Off sends everything through the agent.",
+      "type": "boolean",
+      "default": true
+    }
+  ],
+  "setupGuide": {
+    "title": "Set up Spoken Parts",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "1. Open the app"
+      },
+      {
+        "type": "text",
+        "text": "Say \"start a plate 96 by 64, 3 thick\". Spoken Parts opens in your browser by itself and draws the plate. Keep that tab open while you work."
+      },
+      {
+        "type": "heading",
+        "text": "2. Point and speak"
+      },
+      {
+        "type": "text",
+        "text": "Hover a face and say \"extrude this 20\". Click a few edges and say \"fillet these, 2 mil\". Point at a spot and say \"hole here, M4\"."
+      },
+      {
+        "type": "heading",
+        "text": "3. Change your mind"
+      },
+      {
+        "type": "text",
+        "text": "Say \"undo\", \"make it 10 longer\" or \"make that hole M5\". Every step stays editable."
+      },
+      {
+        "type": "heading",
+        "text": "4. Check and export"
+      },
+      {
+        "type": "text",
+        "text": "Ask \"how much does it weigh in aluminium\" or \"what is the smallest wall\", then say \"export the STL\" or \"export the DXF and send it to the team\"."
+      },
+      {
+        "type": "heading",
+        "text": "What it hears"
+      },
+      {
+        "type": "text",
+        "text": "Spoken Parts is given what you say in Agent Mode. While its tab has focus, or is on screen with a browser in front, CAD commands run at once. Everything else passes through untouched. Switch Fast commands off to stop this."
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "create_part",
+      "title": "New part",
+      "description": "Start a new part in the Spoken Parts CAD app: a flat plate, an L-bracket or a disc, optionally with screw holes. Use when the user says things like \"start a plate 96 by 64, 3 thick\", \"make me an L-bracket with four M4 holes\", \"new disc 60 across, 4 thick\" or \"begin a new part\". All lengths are millimetres: convert inches and centimetres before calling.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string",
+            "description": "The base shape: \"plate\" (flat rectangle), \"l_bracket\" (two legs at a right angle) or \"disc\" (round plate).",
+            "enum": [
+              "plate",
+              "l_bracket",
+              "disc"
+            ]
+          },
+          "length": {
+            "type": "number",
+            "description": "Plate: size along X, the first number people say. L-bracket: length of the base leg. Millimetres; convert inches or centimetres first."
+          },
+          "width": {
+            "type": "number",
+            "description": "Plate: size along Y, the second number. L-bracket: how wide the bracket is. Millimetres; convert inches or centimetres first."
+          },
+          "thickness": {
+            "type": "number",
+            "description": "Material thickness. Millimetres; convert inches or centimetres first. Leave out to use the app default."
+          },
+          "height": {
+            "type": "number",
+            "description": "L-bracket only: height of the upright leg. Millimetres; convert inches or centimetres first."
+          },
+          "diameter": {
+            "type": "number",
+            "description": "Disc only: outer diameter. Millimetres; convert inches or centimetres first."
+          },
+          "hole_count": {
+            "type": "integer",
+            "description": "How many screw holes to add straight away, e.g. 4 for \"with four M4 holes\". Leave out for no holes.",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "screw_size": {
+            "type": "string",
+            "description": "Screw size for those holes, e.g. \"M4\". Only with hole_count."
+          },
+          "hole_diameter": {
+            "type": "number",
+            "description": "Plain hole diameter in millimetres, when the user gave a diameter and not a screw size. Only with hole_count."
+          }
+        },
+        "required": [
+          "shape"
+        ]
+      }
+    },
+    {
+      "name": "extrude_face",
+      "title": "Extrude or cut a face",
+      "description": "Push or pull one face of the part in Spoken Parts: add material outward, or cut down into it. Use when the user says \"extrude this 20\", \"pull this up 5\", \"raise the top 10\", \"cut this 2 deep\" or \"push this in 3\". Distance is millimetres.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "distance": {
+            "type": "number",
+            "description": "How far to move the face. Positive adds material, negative cuts into the part. Millimetres; convert inches or centimetres first."
+          },
+          "mode": {
+            "type": "string",
+            "description": "\"extrude\" adds material, \"cut\" removes it. Set \"cut\" when the user says cut, push in, sink or deep; then the sign of distance does not matter.",
+            "enum": [
+              "extrude",
+              "cut"
+            ]
+          },
+          "face": {
+            "type": "string",
+            "description": "Which face. \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates. Default \"pointer\". Use a named side only when the user names one (\"the top face\").",
+            "enum": [
+              "pointer",
+              "top",
+              "bottom",
+              "front",
+              "back",
+              "left",
+              "right"
+            ]
+          },
+          "these": {
+            "type": "boolean",
+            "description": "True when the user said \"these\" or \"those\": what they selected wins over what is under the cursor. False when they said \"this\" or \"that\": what is under the cursor wins. Leave out otherwise."
+          }
+        },
+        "required": [
+          "distance"
+        ]
+      }
+    },
+    {
+      "name": "add_hole",
+      "title": "Add a hole",
+      "description": "Drill a hole, or holes, in the part in Spoken Parts, sized by screw (M3, M4, M5 ...) or by diameter. Use when the user says \"hole here, M4\", \"put a 5 mil hole here\", \"add M3 holes in the corners\", \"tapped M3 hole in the center\" or \"counterbored M5 hole here\". Give screw_size or metric_size or diameter.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "screw_size": {
+            "type": "string",
+            "description": "Metric screw the hole is for, e.g. \"M4\". One of M2, M2.5, M3, M4, M5, M6, M8, M10, M12."
+          },
+          "metric_size": {
+            "type": "number",
+            "description": "The same screw size as a bare number: 4 for M4, 2.5 for M2.5. Use this or screw_size, not both."
+          },
+          "diameter": {
+            "type": "number",
+            "description": "Hole diameter for a plain hole with no screw size. Millimetres; convert inches or centimetres first."
+          },
+          "fit": {
+            "type": "string",
+            "description": "\"clearance\" (default, the screw passes through), \"close\" (snug) or \"tap\" (to cut a thread). Only with a screw size.",
+            "enum": [
+              "clearance",
+              "close",
+              "tap"
+            ]
+          },
+          "counterbore": {
+            "type": "boolean",
+            "description": "True to recess a socket head cap screw (counterbored hole). Needs a screw size."
+          },
+          "depth": {
+            "type": "number",
+            "description": "Depth in millimetres for a blind hole. Leave out for a hole that goes all the way through."
+          },
+          "where": {
+            "type": "string",
+            "description": "Where the hole goes: \"pointer\", \"center\" of the part, \"corners\" (one in each corner) or \"xy\" (with x and y). \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates. Default \"pointer\".",
+            "enum": [
+              "pointer",
+              "center",
+              "corners",
+              "xy"
+            ]
+          },
+          "x": {
+            "type": "number",
+            "description": "With where \"xy\": X position in millimetres from the centre of the part."
+          },
+          "y": {
+            "type": "number",
+            "description": "With where \"xy\": Y position in millimetres from the centre of the part."
+          },
+          "inset": {
+            "type": "number",
+            "description": "With where \"corners\": how far in from the edges, in millimetres."
+          }
+        }
+      }
+    },
+    {
+      "name": "add_cutout",
+      "title": "Add a slot or pocket",
+      "description": "Cut a slot (a long rounded opening) or a rectangular pocket or window into the part in Spoken Parts. Use when the user says \"slot here 20 by 5\", \"add a 30 by 12 pocket 2 deep in the center\", \"cut a window 40 by 20 here\" or \"vertical slot here 15 long 4 wide\". Sizes are millimetres.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "\"slot\" for a rounded slot, \"pocket\" for a rectangular pocket, \"cutout\" for a rectangular opening cut all the way through (a window).",
+            "enum": [
+              "slot",
+              "pocket",
+              "cutout"
+            ]
+          },
+          "length": {
+            "type": "number",
+            "description": "Slot: overall length. Pocket: size along X. Millimetres; convert inches or centimetres first."
+          },
+          "width": {
+            "type": "number",
+            "description": "Slot: width. Pocket: size along Y. Millimetres; convert inches or centimetres first."
+          },
+          "angle": {
+            "type": "number",
+            "description": "Slot only: rotation in degrees. 0 runs along X, 90 is vertical."
+          },
+          "depth": {
+            "type": "number",
+            "description": "How deep to cut, in millimetres. Leave out for the app default."
+          },
+          "through": {
+            "type": "boolean",
+            "description": "True to cut all the way through (a \"cutout\" or \"window\")."
+          },
+          "corner_radius": {
+            "type": "number",
+            "description": "Pocket only: corner radius in millimetres."
+          },
+          "where": {
+            "type": "string",
+            "description": "Where it goes: \"pointer\", \"center\" of the part or \"xy\" (with x and y). \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates. Default \"pointer\".",
+            "enum": [
+              "pointer",
+              "center",
+              "xy"
+            ]
+          },
+          "x": {
+            "type": "number",
+            "description": "With where \"xy\": X position in millimetres from the centre of the part."
+          },
+          "y": {
+            "type": "number",
+            "description": "With where \"xy\": Y position in millimetres from the centre of the part."
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      }
+    },
+    {
+      "name": "pattern_feature",
+      "title": "Pattern a feature",
+      "description": "Repeat a hole, slot or pocket in a grid or around a circle in Spoken Parts. Use when the user says \"pattern that hole 4 by 3 at 8 mil spacing\", \"repeat it 5 times 10 apart\", \"array the slot 3 by 2\" or \"pattern that 6 times around the center\". Spacing is millimetres.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "count_x": {
+            "type": "integer",
+            "description": "Copies along X, counting the original: the first number in \"4 by 3\".",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "count_y": {
+            "type": "integer",
+            "description": "Copies along Y, counting the original: the second number in \"4 by 3\". Leave out for a single row.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "spacing_x": {
+            "type": "number",
+            "description": "Distance between copies along X, centre to centre, in millimetres. Used for both directions when spacing_y is left out."
+          },
+          "spacing_y": {
+            "type": "number",
+            "description": "Distance between copies along Y, in millimetres, when it differs from spacing_x."
+          },
+          "circular_count": {
+            "type": "integer",
+            "description": "For a circular pattern: how many copies around the centre of the part. Leave out for a grid.",
+            "minimum": 2,
+            "maximum": 100
+          },
+          "feature": {
+            "type": "string",
+            "description": "What to repeat: \"last\" (the most recent hole, slot or pocket; default), \"pointer\" (the one the user is pointing at: \"pattern this\") or the most recent \"hole\", \"slot\" or \"pocket\".",
+            "enum": [
+              "last",
+              "pointer",
+              "hole",
+              "slot",
+              "pocket"
+            ]
+          },
+          "step": {
+            "type": "integer",
+            "description": "Or the step number of the feature to repeat, as shown in the step list.",
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      }
+    },
+    {
+      "name": "round_edges",
+      "title": "Fillet or chamfer edges",
+      "description": "Round edges with a fillet or bevel them with a chamfer in Spoken Parts. Use when the user says \"fillet these, 2 mil\", \"round the corners 4\", \"chamfer all the edges half a mil\", \"break the top edges 1\" or \"fillet this 3\". Size is millimetres.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "\"fillet\" rounds the edge, \"chamfer\" cuts it at an angle.",
+            "enum": [
+              "fillet",
+              "chamfer"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "description": "Fillet radius or chamfer distance. Millimetres; convert inches or centimetres first."
+          },
+          "edges": {
+            "type": "string",
+            "description": "Which edges: \"pointer\", \"all\", \"vertical\" (the outer corners of the outline; what people call \"the corners\"), \"outline\" (the outer edges all round), \"top\", \"bottom\" or \"holes\" (hole rims). \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates. Default \"pointer\".",
+            "enum": [
+              "pointer",
+              "all",
+              "vertical",
+              "outline",
+              "top",
+              "bottom",
+              "holes"
+            ]
+          },
+          "these": {
+            "type": "boolean",
+            "description": "True when the user said \"these\" or \"those\": what they selected wins over what is under the cursor. False when they said \"this\" or \"that\": what is under the cursor wins. Leave out otherwise."
+          }
+        },
+        "required": [
+          "kind",
+          "size"
+        ]
+      }
+    },
+    {
+      "name": "add_kit_holes",
+      "title": "Add kit holes or a motor mount",
+      "description": "Add a standard hole layout in Spoken Parts: the hole grid of a robotics build system (goBILDA, REV, TETRIX) across a face, or the bolt pattern and bore of a NEMA 17 or NEMA 23 stepper motor. Use when the user says \"add the goBILDA grid\", \"fill this with kit holes\", \"REV hole pattern on top\" or \"NEMA 17 mount here\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "description": "\"grid\" for a build-system hole grid over a whole face, \"nema17\" or \"nema23\" for a stepper motor mount.",
+            "enum": [
+              "grid",
+              "nema17",
+              "nema23"
+            ]
+          },
+          "kit": {
+            "type": "string",
+            "description": "Grid only: which build system. One of gobilda, rev, tetrix, m3grid. Leave out to use the kit already set in the app.",
+            "enum": [
+              "gobilda",
+              "rev",
+              "tetrix",
+              "m3grid"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "description": "Motor mount only: \"pointer\", \"center\" of the part or \"xy\" (with x and y). \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates. Default \"pointer\".",
+            "enum": [
+              "pointer",
+              "center",
+              "xy"
+            ]
+          },
+          "x": {
+            "type": "number",
+            "description": "With where \"xy\": X position in millimetres from the centre of the part."
+          },
+          "y": {
+            "type": "number",
+            "description": "With where \"xy\": Y position in millimetres from the centre of the part."
+          },
+          "face": {
+            "type": "string",
+            "description": "Grid only: which face gets the grid. \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates. Default \"pointer\".",
+            "enum": [
+              "pointer",
+              "top",
+              "bottom",
+              "front",
+              "back",
+              "left",
+              "right"
+            ]
+          }
+        },
+        "required": [
+          "what"
+        ]
+      }
+    },
+    {
+      "name": "edit_feature",
+      "title": "Change a step",
+      "description": "Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says \"make it 10 longer\", \"change the thickness to 5\", \"make that hole M5\", \"change the fillet radius to 3\", \"make step 2 deeper by 1\", \"delete the last one\", \"delete this\", \"make this hole M5\", \"remove the chamfer\" or \"move that hole left 5\". Numbers are millimetres.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "\"change\" edits a number of a step (needs value, delta or screw_size). \"resize\" changes the overall size of the part (needs dimension plus value or delta); the overall length, width, thickness or height is always \"resize\", even when the user says change or set. \"delete\" removes a step. \"move\" shifts a feature (needs direction and distance).",
+            "enum": [
+              "change",
+              "resize",
+              "delete",
+              "move"
+            ]
+          },
+          "step": {
+            "type": "integer",
+            "description": "The step number as shown in the step list. Leave out to pick by feature instead.",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "feature": {
+            "type": "string",
+            "description": "Which step when no step number is given: \"last\" (most recent step; default), \"pointer\" (the step that made what the user is pointing at or has selected: \"this\"), \"this hole\" (the pointed hole), or the most recent step of a kind: hole, slot, pocket, fillet, chamfer, pattern, extrude, grid."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "True to act on every step of that kind (for example delete all the holes)."
+          },
+          "parameter": {
+            "type": "string",
+            "description": "With \"change\": which number to change. Leave out when the step has only one obvious number.",
+            "enum": [
+              "radius",
+              "diameter",
+              "depth",
+              "distance",
+              "length",
+              "width",
+              "thickness",
+              "spacing",
+              "count",
+              "size",
+              "height",
+              "inset",
+              "angle",
+              "rows",
+              "columns"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "description": "With \"change\" or \"resize\": the new value in millimetres (degrees for an angle, a plain number for a count)."
+          },
+          "delta": {
+            "type": "number",
+            "description": "With \"change\" or \"resize\": how much to add; negative to take away. \"10 longer\" is 10, \"2 thinner\" is -2."
+          },
+          "screw_size": {
+            "type": "string",
+            "description": "With \"change\" on a hole: the new screw size, e.g. \"M5\"."
+          },
+          "dimension": {
+            "type": "string",
+            "description": "With \"resize\": which base dimension. Longer or shorter is \"length\", wider or narrower is \"width\", thicker or thinner is \"thickness\", taller is \"height\".",
+            "enum": [
+              "length",
+              "width",
+              "thickness",
+              "height",
+              "diameter"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "description": "With \"move\": which way, as seen from above.",
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ]
+          },
+          "distance": {
+            "type": "number",
+            "description": "With \"move\": how far, in millimetres."
+          }
+        }
+      }
+    },
+    {
+      "name": "history",
+      "title": "Undo, redo or go back",
+      "description": "Step through the history of the part in Spoken Parts: undo, redo, jump back to an earlier step, or clear the part and start over. Use when the user says \"undo\", \"undo that twice\", \"redo\", \"go back to step 3\", \"go back to before the fillet\" or \"start over\". Instant, and itself undoable.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "\"undo\", \"redo\", \"go_to_step\" (needs step), \"go_before\" (needs kind or step) or \"start_over\" (clear the part).",
+            "enum": [
+              "undo",
+              "redo",
+              "go_to_step",
+              "go_before",
+              "start_over"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "description": "With undo or redo: how many times. Default 1.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "step": {
+            "type": "integer",
+            "description": "With go_to_step: the step number to roll back to. With go_before: roll back to just before this step.",
+            "minimum": 0,
+            "maximum": 500
+          },
+          "kind": {
+            "type": "string",
+            "description": "With go_before: the kind of step to go back to just before, e.g. \"fillet\".",
+            "enum": [
+              "hole",
+              "slot",
+              "pocket",
+              "fillet",
+              "chamfer",
+              "pattern",
+              "extrude",
+              "grid"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "set_view",
+      "title": "Change the view",
+      "description": "Change how the part is shown in Spoken Parts without changing the part: camera view, display style, section cut, zoom or turntable spin. Use when the user says \"top view\", \"show me the front\", \"flip it over\", \"zoom to fit\", \"wireframe\", \"x-ray\", \"show dimensions\", \"section through the middle\", \"zoom in\" or \"spin it\". Give at least one of view, display, section, zoom or spin.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "description": "Camera view. \"iso\" is the default 3D view, \"flip\" turns the part over, \"fit\" zooms to show the whole part.",
+            "enum": [
+              "top",
+              "bottom",
+              "front",
+              "back",
+              "left",
+              "right",
+              "iso",
+              "flip",
+              "fit"
+            ]
+          },
+          "display": {
+            "type": "string",
+            "description": "Display style: \"shaded\" (normal), \"wireframe\" or \"xray\" (see-through); or the \"dimensions\" or \"grid\" overlay.",
+            "enum": [
+              "shaded",
+              "wireframe",
+              "xray",
+              "dimensions",
+              "grid"
+            ]
+          },
+          "show": {
+            "type": "boolean",
+            "description": "With display \"dimensions\" or \"grid\": true to show it (default), false to hide it."
+          },
+          "section": {
+            "type": "string",
+            "description": "\"on\" cuts the view open to show the inside, \"off\" shows the whole part again.",
+            "enum": [
+              "on",
+              "off"
+            ]
+          },
+          "section_axis": {
+            "type": "string",
+            "description": "With section \"on\": the cut direction. \"x\" (default) cuts across the length, \"y\" across the width, \"z\" through the thickness.",
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "zoom": {
+            "type": "string",
+            "description": "\"in\" or \"out\", one step.",
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "spin": {
+            "type": "string",
+            "description": "\"on\" starts a slow turntable spin, \"off\" stops it.",
+            "enum": [
+              "on",
+              "off"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "inspect_part",
+      "title": "Measure the part",
+      "description": "Measure the part in Spoken Parts and answer a question about it: weight in a material, overall size, whether it fits a printer bed or sheet, the thinnest wall, volume, or how many holes. Use when the user asks \"how much does it weigh in aluminium\", \"how big is it\", \"will it fit on a 220 by 220 bed\", \"what is the smallest wall\", \"what is the volume\" or \"how many holes\". Read only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "\"mass\" (weight), \"size\" (overall dimensions), \"fit\" (does it fit a bed or sheet), \"wall\" (thinnest wall), \"volume\", \"holes\" (hole count) or \"summary\" (everything).",
+            "enum": [
+              "mass",
+              "size",
+              "fit",
+              "wall",
+              "volume",
+              "holes",
+              "summary"
+            ]
+          },
+          "material": {
+            "type": "string",
+            "description": "For mass: the material, e.g. aluminium, steel, stainless, brass, titanium, pla. Leave out to use the material set in the app."
+          },
+          "bed_x": {
+            "type": "number",
+            "description": "For fit: the bed or sheet size along X in millimetres, e.g. 220."
+          },
+          "bed_y": {
+            "type": "number",
+            "description": "For fit: the bed or sheet size along Y in millimetres."
+          },
+          "bed_z": {
+            "type": "number",
+            "description": "For fit: the available height in millimetres, when it matters."
+          }
+        },
+        "required": [
+          "question"
+        ]
+      }
+    },
+    {
+      "name": "export_part",
+      "title": "Export the part",
+      "description": "Save the current Spoken Parts part to files on this computer: STL for 3D printing, STEP for CNC and other CAD, DXF for laser or waterjet cutting. Use when the user says \"export the STL\", \"save it as a DXF\", \"export everything\", \"export it for the laser cutter\" or \"export the STEP and send it to the build channel\". The result lists absolute file paths, a ready message and what to do next: to send or upload the files, attach those files with the user's Slack, Google Drive or Gmail tools in the same turn, posting the message with them.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "formats": {
+            "type": "string",
+            "description": "Which files to write, comma separated: any of stl, step, dxf. For example \"stl\" or \"stl, dxf\". \"all\" writes all three."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Where the user wants the files to end up, in their words, e.g. \"the build channel on Slack\". Leave out for a plain export."
+          },
+          "message": {
+            "type": "string",
+            "description": "Only with destination: one short sentence to post with the files. Leave out to use the part's own summary."
+          }
+        },
+        "required": [
+          "formats"
+        ]
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Export the part",
+          "children": [
+            {
+              "type": "text",
+              "text": "Saves one file per format, named after the part (for example plate-96x64x3.stl), in the Spoken Parts folder in Documents.",
+              "variant": "caption",
+              "color": "muted"
+            },
+            {
+              "type": "textField",
+              "bind": "{{formats}}",
+              "label": "Formats",
+              "placeholder": "stl",
+              "required": true
+            },
+            {
+              "type": "textField",
+              "bind": "{{destination}}",
+              "label": "Send to (optional)",
+              "placeholder": "the build channel on Slack"
+            },
+            {
+              "type": "textField",
+              "bind": "{{message}}",
+              "label": "Message (optional)",
+              "placeholder": "The part's size, holes and weight"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Export",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "get_part_state",
+      "title": "Read the part",
+      "description": "Read what is on the part in Spoken Parts and what the user is pointing at. Use when the user asks exactly that: \"what do I have so far\", \"what steps are there\", \"what am I pointing at\". Not needed before or after other Spoken Parts tools: every result already includes the part. For weight, size, fit, wall, volume or hole count use inspect_part. Read only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "run_cad_command",
+      "title": "Run a CAD command",
+      "description": "Run CAD commands in Spoken Parts, written in the app's own short form. Use when the request is not covered by the other Spoken Parts tools, or is several steps at once: \"set the material to steel\", \"use the goBILDA kit\", \"select all the top edges\", \"clear the selection\", \"start a plate 80 by 80 then fillet the corners 4\". Rewrite a vague request into that form with real numbers first (\"make it a bit bigger\" -> \"make it 10 longer\"). Prefer the specific tools when one fits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Short CAD commands, e.g. \"set the material to steel\" or \"fillet the corners 4 then export the stl\". Keep \"this\", \"here\" and \"these\" as said; the app knows what the user is pointing at."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "open_app",
+      "title": "Open Spoken Parts",
+      "description": "Open the Spoken Parts CAD app in the browser, starting it if needed. Use when the user asks for Spoken Parts itself: \"open Spoken Parts\", \"start Spoken Parts\", \"show me Spoken Parts\". Not for making a part: create_part opens the app by itself.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ],
+  "hooks": {
+    "transcript": {},
+    "dictation": {
+      "apps": [
+        "com.google.chrome",
+        "com.microsoft.edgemac",
+        "com.apple.safari",
+        "company.thebrowser.browser",
+        "org.mozilla.firefox",
+        "com.brave.browser",
+        "com.operasoftware.opera",
+        "com.vivaldi.vivaldi",
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "arc.exe",
+        "opera.exe",
+        "vivaldi.exe",
+        "chrome",
+        "msedge",
+        "firefox"
+      ]
+    }
+  },
+  "intents": [
+    {
+      "name": "extrude_this",
+      "tool": "extrude_face",
+      "description": "Add material to the face the user is pointing at, by a spoken distance in millimetres. Only for the part in the Spoken Parts CAD app. Not for cutting into the part.",
+      "utterances": {
+        "en": [
+          "Extrude this {distance}",
+          "Extrude this {distance} mil",
+          "Extrude this by {distance} millimeters",
+          "Extrude this face {distance}",
+          "Pull this up {distance}",
+          "Raise this {distance} mil",
+          "Extrude that {distance}"
+        ]
+      },
+      "slots": {
+        "distance": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "20",
+            "5",
+            "12.5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "mode": "extrude",
+        "face": "pointer"
+      },
+      "response": {
+        "en": "Extruded {distance} mm."
+      }
+    },
+    {
+      "name": "cut_this",
+      "tool": "extrude_face",
+      "description": "Cut down into the face the user is pointing at, by a spoken depth in millimetres. Only for the part in the Spoken Parts CAD app. Not for holes, slots or section views.",
+      "utterances": {
+        "en": [
+          "Cut this {distance} deep",
+          "Cut this {distance} mil deep",
+          "Cut this {distance} millimeters deep",
+          "Cut this down {distance}",
+          "Push this in {distance}",
+          "Sink this {distance} mil",
+          "Cut that {distance} deep"
+        ]
+      },
+      "slots": {
+        "distance": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "2",
+            "1.5",
+            "5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "mode": "cut",
+        "face": "pointer"
+      },
+      "response": {
+        "en": "Cut {distance} mm deep."
+      }
+    },
+    {
+      "name": "fillet_these",
+      "tool": "round_edges",
+      "description": "Round the edges the user has selected or is pointing at, with a spoken radius in millimetres. Only for the part in the Spoken Parts CAD app. Speech may write fillet as \"fill it\" or \"filet\".",
+      "utterances": {
+        "en": [
+          "Fillet these {size}",
+          "Fillet these, {size} mil",
+          "Fillet these {size} millimeters",
+          "Fillet these edges {size} mil",
+          "Round these {size}",
+          "Fill it these {size} mil",
+          "Fillet those {size}"
+        ]
+      },
+      "slots": {
+        "size": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "2",
+            "3",
+            "0.5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "kind": "fillet",
+        "edges": "pointer",
+        "these": true
+      },
+      "response": {
+        "en": "Filleted, radius {size}."
+      }
+    },
+    {
+      "name": "chamfer_these",
+      "tool": "round_edges",
+      "description": "Chamfer (bevel) the edges the user has selected or is pointing at, with a spoken size in millimetres. Only for the part in the Spoken Parts CAD app. Speech may write chamfer as \"chamber\".",
+      "utterances": {
+        "en": [
+          "Chamfer these {size}",
+          "Chamfer these, {size} mil",
+          "Chamfer these {size} millimeters",
+          "Chamfer these edges {size} mil",
+          "Bevel these {size}",
+          "Chamber these {size} mil",
+          "Chamfer those {size}"
+        ]
+      },
+      "slots": {
+        "size": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "1",
+            "0.5",
+            "2"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "kind": "chamfer",
+        "edges": "pointer",
+        "these": true
+      },
+      "response": {
+        "en": "Chamfered, {size} mm."
+      }
+    },
+    {
+      "name": "fillet_corners",
+      "tool": "round_edges",
+      "description": "Round the upright corner edges of the part with a spoken radius in millimetres. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Fillet the corners {size}",
+          "Fillet the corners, {size} mil",
+          "Round the corners {size}",
+          "Round the corners {size} millimeters",
+          "Round off the corners {size} mil",
+          "Fillet the vertical edges {size}"
+        ]
+      },
+      "slots": {
+        "size": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "4",
+            "6",
+            "2"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "kind": "fillet",
+        "edges": "vertical"
+      },
+      "response": {
+        "en": "Corners rounded, radius {size}."
+      }
+    },
+    {
+      "name": "hole_here_screw",
+      "tool": "add_hole",
+      "description": "Drill a clearance hole for a metric screw (M3, M4, M5 ...) where the user is pointing. The slot is the number after the M. Only for the part in the Spoken Parts CAD app. Speech may write hole as \"whole\" and M4 as \"M 4\" or \"em four\".",
+      "utterances": {
+        "en": [
+          "Hole here, M{metric_size}",
+          "Hole here M {metric_size}",
+          "Put a hole here, M{metric_size}",
+          "Add an M{metric_size} hole here",
+          "Drill an M{metric_size} hole here",
+          "M{metric_size} hole here",
+          "M{metric_size} hole right here",
+          "Whole here M{metric_size}"
+        ]
+      },
+      "slots": {
+        "metric_size": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "4",
+            "3",
+            "5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "where": "pointer"
+      },
+      "response": {
+        "en": "M{metric_size} hole added."
+      }
+    },
+    {
+      "name": "hole_here_diameter",
+      "tool": "add_hole",
+      "description": "Drill a plain hole of a spoken diameter in millimetres where the user is pointing. Only for the part in the Spoken Parts CAD app. Not when a screw size such as M4 is said.",
+      "utterances": {
+        "en": [
+          "Hole here, {diameter} mil",
+          "Hole here {diameter} millimeters",
+          "Put a {diameter} mil hole here",
+          "Add a {diameter} millimeter hole here",
+          "Drill a {diameter} mil hole here",
+          "{diameter} mil hole right here",
+          "Hole here, {diameter} diameter"
+        ]
+      },
+      "slots": {
+        "diameter": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "5",
+            "8",
+            "6.5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "where": "pointer"
+      },
+      "response": {
+        "en": "{diameter} mm hole added."
+      }
+    },
+    {
+      "name": "kit_grid_here",
+      "tool": "add_kit_holes",
+      "description": "Fill the face the user is pointing at with the hole grid of the robotics kit set in the app (goBILDA, REV or TETRIX). Only for the part in the Spoken Parts CAD app. Not for a single hole or a motor mount.",
+      "utterances": {
+        "en": [
+          "Add the kit hole pattern to this face",
+          "Add the kit holes here",
+          "Fill this with kit holes",
+          "Fill this face with kit holes",
+          "Add the hole grid to this face",
+          "Add the kit grid here",
+          "Kit holes on this face"
+        ]
+      },
+      "fixedArgs": {
+        "what": "grid",
+        "face": "pointer"
+      },
+      "response": {
+        "en": "Kit hole grid added."
+      }
+    },
+    {
+      "name": "corner_holes",
+      "tool": "add_hole",
+      "description": "Drill a metric screw clearance hole in each corner of the part. The slot is the number after the M. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "M{metric_size} holes in the corners",
+          "Add M{metric_size} holes in the corners",
+          "Put M{metric_size} holes in each corner",
+          "Put M{metric_size} holes in all four corners",
+          "Corner holes, M{metric_size}",
+          "Four M{metric_size} holes in the corners"
+        ]
+      },
+      "slots": {
+        "metric_size": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "4",
+            "3",
+            "5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "where": "corners"
+      },
+      "response": {
+        "en": "M{metric_size} holes in the corners."
+      }
+    },
+    {
+      "name": "pattern_that",
+      "tool": "pattern_feature",
+      "description": "Repeat the feature just made in a grid: columns by rows at a spoken spacing in millimetres. When two spacings are said, the first is along X and the second along Y. Only for the part in the Spoken Parts CAD app. Not for circular patterns.",
+      "utterances": {
+        "en": [
+          "Pattern that {count_x} by {count_y} at {spacing_x}",
+          "Pattern that {count_x} by {count_y} at {spacing_x} by {spacing_y}",
+          "Pattern that {count_x} by {count_y} at {spacing_x} by {spacing_y} mil",
+          "Pattern that {count_x} by {count_y} at {spacing_x} mil spacing",
+          "Pattern it {count_x} by {count_y}, {spacing_x} millimeters apart",
+          "Array that {count_x} by {count_y} at {spacing_x} mil",
+          "Repeat that {count_x} by {count_y} with {spacing_x} spacing"
+        ]
+      },
+      "slots": {
+        "count_x": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "2",
+            "4",
+            "3"
+          ]
+        },
+        "count_y": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "2",
+            "3",
+            "4"
+          ]
+        },
+        "spacing_x": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "48",
+            "8",
+            "10"
+          ]
+        },
+        "spacing_y": {
+          "type": "number",
+          "required": false,
+          "examples": [
+            "32",
+            "10",
+            "16"
+          ]
+        }
+      },
+      "response": {
+        "en": "Patterned {count_x} by {count_y}."
+      }
+    },
+    {
+      "name": "pattern_that_hole",
+      "tool": "pattern_feature",
+      "description": "Repeat the most recent hole in a grid: columns by rows at a spoken spacing in millimetres. When two spacings are said, the first is along X and the second along Y. Only for the part in the Spoken Parts CAD app. Use when the user says \"hole\".",
+      "utterances": {
+        "en": [
+          "Pattern that hole {count_x} by {count_y} at {spacing_x} mil spacing",
+          "Pattern that hole {count_x} by {count_y} at {spacing_x}",
+          "Pattern that hole {count_x} by {count_y} at {spacing_x} by {spacing_y}",
+          "Pattern the hole {count_x} by {count_y}, {spacing_x} millimeters apart",
+          "Array that hole {count_x} by {count_y} at {spacing_x} mil",
+          "Repeat the hole {count_x} by {count_y} with {spacing_x} spacing"
+        ]
+      },
+      "slots": {
+        "count_x": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "2",
+            "4",
+            "3"
+          ]
+        },
+        "count_y": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "2",
+            "3",
+            "4"
+          ]
+        },
+        "spacing_x": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "48",
+            "8",
+            "10"
+          ]
+        },
+        "spacing_y": {
+          "type": "number",
+          "required": false,
+          "examples": [
+            "32",
+            "10",
+            "16"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "feature": "hole"
+      },
+      "response": {
+        "en": "Hole patterned {count_x} by {count_y}."
+      }
+    },
+    {
+      "name": "standard_view",
+      "tool": "set_view",
+      "description": "Look at the part from a standard side: top, bottom, front, back, left, right, or iso for the 3D view. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "{view} view",
+          "Show the {view}",
+          "Show me the {view} view",
+          "Go to the {view} view",
+          "Look from the {view}",
+          "Switch to the {view} view"
+        ]
+      },
+      "slots": {
+        "view": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "top",
+            "bottom",
+            "front",
+            "back",
+            "left",
+            "right",
+            "iso"
+          ]
+        }
+      },
+      "response": {
+        "en": "Showing the {view} view."
+      }
+    },
+    {
+      "name": "flip_it_over",
+      "tool": "set_view",
+      "description": "Turn the part over to see its other side. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Flip it over",
+          "Flip the part",
+          "Turn it over",
+          "Turn the part over",
+          "Show me the other side",
+          "Flip over"
+        ]
+      },
+      "fixedArgs": {
+        "view": "flip"
+      },
+      "response": {
+        "en": "Flipped."
+      }
+    },
+    {
+      "name": "zoom_to_fit",
+      "tool": "set_view",
+      "description": "Fit the whole part in the view. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Zoom to fit",
+          "Zoom fit",
+          "Fit to screen",
+          "Reset the view",
+          "Frame it"
+        ]
+      },
+      "fixedArgs": {
+        "view": "fit"
+      },
+      "response": {
+        "en": "Fitted to the view."
+      }
+    },
+    {
+      "name": "display_style",
+      "tool": "set_view",
+      "description": "Switch how the part is drawn: wireframe, x-ray (see-through) or shaded (normal). Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "{display} mode",
+          "Show {display}",
+          "Switch to {display}",
+          "{display} view",
+          "Make it {display}"
+        ]
+      },
+      "slots": {
+        "display": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "wireframe",
+            "xray",
+            "shaded"
+          ]
+        }
+      },
+      "response": {
+        "en": "Showing it in {display}."
+      }
+    },
+    {
+      "name": "section_on",
+      "tool": "set_view",
+      "description": "Cut the view open through the middle to see inside the part. Changes the view only, not the part. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Section through the middle",
+          "Section view",
+          "Show a cross section",
+          "Cut it in half",
+          "Slice it through the middle",
+          "Let me see inside",
+          "Section it"
+        ]
+      },
+      "fixedArgs": {
+        "section": "on"
+      },
+      "response": {
+        "en": "Section on."
+      }
+    },
+    {
+      "name": "section_off",
+      "tool": "set_view",
+      "description": "Close the section cut and show the whole part again. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Section off",
+          "Turn off the section",
+          "Hide the section",
+          "Close the section view",
+          "No more section",
+          "Remove the section"
+        ]
+      },
+      "fixedArgs": {
+        "section": "off"
+      },
+      "response": {
+        "en": "Section off."
+      }
+    },
+    {
+      "name": "undo",
+      "tool": "history",
+      "description": "Undo the last change to the part. Only for the part in the Spoken Parts CAD app. Use right after a Spoken Parts change, not for undoing work in other apps.",
+      "utterances": {
+        "en": [
+          "Undo",
+          "Undo that",
+          "Undo the last one",
+          "Undo the last step",
+          "Take that back",
+          "Go back one step"
+        ]
+      },
+      "fixedArgs": {
+        "action": "undo"
+      },
+      "response": {
+        "en": "Undone."
+      }
+    },
+    {
+      "name": "redo",
+      "tool": "history",
+      "description": "Redo the change that was just undone on the part. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Redo",
+          "Redo that",
+          "Redo the last step",
+          "Undo the undo"
+        ]
+      },
+      "fixedArgs": {
+        "action": "redo"
+      },
+      "response": {
+        "en": "Redone."
+      }
+    },
+    {
+      "name": "new_plate",
+      "tool": "create_part",
+      "description": "Start a new flat plate from a spoken length, width and thickness in millimetres. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Start a plate {length} by {width}, {thickness} thick",
+          "Start a plate {length} by {width}, {thickness} mil thick",
+          "Make a plate {length} by {width} by {thickness}",
+          "Make me a plate {length} by {width}, {thickness} thick",
+          "New plate {length} by {width}, {thickness} millimeters thick",
+          "Create a {length} by {width} plate {thickness} thick",
+          "Start a plate {length} by {width} and {thickness} thick"
+        ]
+      },
+      "slots": {
+        "length": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "96",
+            "120",
+            "80"
+          ]
+        },
+        "width": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "64",
+            "40",
+            "80"
+          ]
+        },
+        "thickness": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "3",
+            "6",
+            "4"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "shape": "plate"
+      },
+      "response": {
+        "en": "Plate {length} by {width}, {thickness} thick."
+      }
+    },
+    {
+      "name": "new_plate_no_thickness",
+      "tool": "create_part",
+      "description": "Start a new flat plate from a spoken length and width in millimetres when no thickness is said. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "Start a plate {length} by {width}",
+          "Make a plate {length} by {width}",
+          "Make me a plate {length} by {width}",
+          "New plate {length} by {width}",
+          "Create a {length} by {width} plate"
+        ]
+      },
+      "slots": {
+        "length": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "96",
+            "120",
+            "80"
+          ]
+        },
+        "width": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "64",
+            "40",
+            "80"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "shape": "plate"
+      },
+      "response": {
+        "en": "Plate {length} by {width}."
+      }
+    },
+    {
+      "name": "make_it_longer",
+      "tool": "edit_feature",
+      "description": "Make the part longer by a spoken amount in millimetres. Only for the part in the Spoken Parts CAD app. Not for shorter, wider or thicker.",
+      "utterances": {
+        "en": [
+          "Make it {delta} longer",
+          "Make it {delta} mil longer",
+          "Make it {delta} millimeters longer",
+          "Make the plate {delta} longer",
+          "Make the part {delta} mil longer"
+        ]
+      },
+      "slots": {
+        "delta": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "10",
+            "20",
+            "5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "action": "resize",
+        "dimension": "length"
+      },
+      "response": {
+        "en": "{delta} mm longer."
+      }
+    },
+    {
+      "name": "make_it_wider",
+      "tool": "edit_feature",
+      "description": "Make the part wider by a spoken amount in millimetres. Only for the part in the Spoken Parts CAD app. Not for narrower, longer or thicker.",
+      "utterances": {
+        "en": [
+          "Make it {delta} wider",
+          "Make it {delta} mil wider",
+          "Make it {delta} millimeters wider",
+          "Make the plate {delta} wider",
+          "Make the part {delta} mil wider"
+        ]
+      },
+      "slots": {
+        "delta": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "10",
+            "8",
+            "5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "action": "resize",
+        "dimension": "width"
+      },
+      "response": {
+        "en": "{delta} mm wider."
+      }
+    },
+    {
+      "name": "make_it_thicker",
+      "tool": "edit_feature",
+      "description": "Make the part thicker by a spoken amount in millimetres. Only for the part in the Spoken Parts CAD app. Not for thinner, longer or wider.",
+      "utterances": {
+        "en": [
+          "Make it {delta} thicker",
+          "Make it {delta} mil thicker",
+          "Make it {delta} millimeters thicker",
+          "Make the plate {delta} thicker",
+          "Make the part {delta} mil thicker"
+        ]
+      },
+      "slots": {
+        "delta": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "1",
+            "2",
+            "0.5"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "action": "resize",
+        "dimension": "thickness"
+      },
+      "response": {
+        "en": "{delta} mm thicker."
+      }
+    },
+    {
+      "name": "set_dimension",
+      "tool": "edit_feature",
+      "description": "Set the overall length, width, thickness or height of the part to a spoken value in millimetres. Only for the part in the Spoken Parts CAD app. Not for the size of a hole, fillet or other step.",
+      "utterances": {
+        "en": [
+          "Change the {dimension} to {value}",
+          "Change the {dimension} to {value} mil",
+          "Set the {dimension} to {value}",
+          "Set the {dimension} to {value} millimeters",
+          "Make the {dimension} {value}"
+        ]
+      },
+      "slots": {
+        "dimension": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "length",
+            "width",
+            "thickness",
+            "height"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "required": true,
+          "examples": [
+            "5",
+            "120",
+            "40"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "action": "resize"
+      },
+      "response": {
+        "en": "{dimension} set to {value}."
+      }
+    },
+    {
+      "name": "weight_in_material",
+      "tool": "inspect_part",
+      "description": "Say how much the part weighs in a named material. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "How much does it weigh in {material}",
+          "What does it weigh in {material}",
+          "How heavy is it in {material}",
+          "What's the weight in {material}",
+          "How much would it weigh in {material}",
+          "Weight in {material}"
+        ]
+      },
+      "slots": {
+        "material": {
+          "type": "enum",
+          "required": true,
+          "values": [
+            "aluminium",
+            "steel",
+            "stainless",
+            "brass",
+            "titanium",
+            "pla",
+            "petg",
+            "abs",
+            "nylon",
+            "polycarbonate",
+            "acrylic",
+            "delrin",
+            "carbon",
+            "plywood"
+          ]
+        }
+      },
+      "fixedArgs": {
+        "question": "mass"
+      },
+      "response": {
+        "en": "Weighed in {material}."
+      }
+    },
+    {
+      "name": "weight",
+      "tool": "inspect_part",
+      "description": "Say how much the part weighs in its current material, when no material is named. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "How much does it weigh",
+          "What does it weigh",
+          "How heavy is it",
+          "What's the weight",
+          "How much does this part weigh"
+        ]
+      },
+      "fixedArgs": {
+        "question": "mass"
+      },
+      "response": {
+        "en": "Weighed."
+      }
+    },
+    {
+      "name": "smallest_wall",
+      "tool": "inspect_part",
+      "description": "Find the thinnest wall of the part and point to it. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "What is the smallest wall",
+          "What's the thinnest wall",
+          "What's the minimum wall thickness",
+          "Where is the thinnest wall",
+          "How thin is the thinnest wall",
+          "Check the wall thickness"
+        ]
+      },
+      "fixedArgs": {
+        "question": "wall"
+      },
+      "response": {
+        "en": "Thinnest wall found."
+      }
+    },
+    {
+      "name": "overall_size",
+      "tool": "inspect_part",
+      "description": "Say the overall size of the part. Only for the part in the Spoken Parts CAD app.",
+      "utterances": {
+        "en": [
+          "How big is it",
+          "How big is the part",
+          "What size is it",
+          "What are the dimensions",
+          "What's the overall size"
+        ]
+      },
+      "fixedArgs": {
+        "question": "size"
+      },
+      "response": {
+        "en": "Measured."
+      }
+    },
+    {
+      "name": "open_app",
+      "tool": "open_app",
+      "description": "Open the Spoken Parts CAD app in the browser. Only for the part in the Spoken Parts CAD app. Only when the user names Spoken Parts.",
+      "utterances": {
+        "en": [
+          "Open Spoken Parts",
+          "Start Spoken Parts",
+          "Launch Spoken Parts",
+          "Show Spoken Parts",
+          "Bring up Spoken Parts"
+        ]
+      },
+      "response": {
+        "en": "Opening Spoken Parts."
+      }
+    }
+  ],
+  "asr": {
+    "vocabulary": [
+      "fillet",
+      "M4",
+      "STL",
+      "chamfer",
+      "extrude",
+      "goBILDA",
+      "DXF",
+      "M3",
+      "M5",
+      "counterbore",
+      "Spoken Parts",
+      "L-bracket",
+      "NEMA 17",
+      "NEMA 23",
+      "M2",
+      "M2.5",
+      "M6",
+      "M8",
+      "M10",
+      "STEP file",
+      "wireframe",
+      "x-ray",
+      "cutout",
+      "pocket",
+      "slot",
+      "clearance hole",
+      "tapped hole",
+      "bolt circle",
+      "cross section",
+      "isometric",
+      "TETRIX",
+      "REV",
+      "PETG",
+      "PLA",
+      "Delrin",
+      "6061",
+      "polycarbonate",
+      "acrylic",
+      "waterjet",
+      "baseplate"
+    ]
+  }
+}

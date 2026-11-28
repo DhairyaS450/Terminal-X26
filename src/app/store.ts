@@ -1,0 +1,294 @@
+// What the shell shows. The Session stays the source of truth for the part;
+// this store holds a snapshot of it plus everything that is only UI.
+
+import { create } from "zustand";
+import { describeFeature } from "../core/describe";
+import type { PartSummary, Source } from "../core/protocol";
+import { summarize } from "../core/protocol";
+import type { Feature, GlanceBlock, StepStatus } from "../core/types";
+import type { DisplayMode } from "./viewport-api";
+
+/** Where a command came from, as shown to the person. Clicks and demo checkpoints are ours alone. */
+export type Origin = Source | "click" | "demo";
+
+export interface StepView {
+  id: string;
+  n: number;
+  kind: Feature["kind"];
+  feature: Feature;
+  title: string;
+  detail: string;
+  icon: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface PartView {
+  summary: PartSummary;
+  steps: StepView[];
+  hasPart: boolean;
+  material: string;
+  kit: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  buildMs: number;
+}
+
+export interface TranscriptEntry {
+  id: number;
+  origin: Origin;
+  text: string;
+  chips: string[];
+  ok: boolean;
+  say: string;
+  ms: number;
+}
+
+export interface BarState {
+  phase: "idle" | "heard" | "running" | "done";
+  id: number;
+  origin: Origin;
+  text: string;
+  chips: string[];
+  ok: boolean;
+  say: string;
+  ms: number | null;
+  /** While running: what the bar says is happening ("Measuring", "Building"). */
+  working: string;
+}
+
+export interface Toast {
+  id: number;
+  tone: "ok" | "bad" | "info";
+  text: string;
+}
+
+export interface CardState {
+  id: number;
+  blocks: GlanceBlock[];
+  pinned: boolean;
+}
+
+export type SnapMode = "0.5" | "1" | "2" | "kit";
+
+export interface Prefs {
+  snap: SnapMode;
+  dimensions: boolean;
+  grid: boolean;
+}
+
+export interface ViewState {
+  display: DisplayMode;
+  dimensions: boolean;
+  grid: boolean;
+  section: boolean;
+  spin: boolean;
+}
+
+export type HubState = "offline" | "connecting" | "online";
+
+/** The presenter's race clock: how long, and how many sentences, a part took. */
+export interface RaceState {
+  visible: boolean;
+  /** ready: zeroed, and the first sentence starts it. */
+  phase: "ready" | "running" | "stopped";
+  /** Epoch ms the clock counts from while running. */
+  startedAt: number;
+  /** The time it shows while stopped. */
+  elapsedMs: number;
+  sentences: number;
+}
+
+interface AppState {
+  kernel: "loading" | "ready" | "failed";
+  kernelError: string | null;
+  restoring: boolean;
+  part: PartView;
+  newestStep: string | null;
+  view: ViewState;
+  prefs: Prefs;
+  hub: HubState;
+  exportDir: string | null;
+  lastMs: number | null;
+  busy: number;
+  bar: BarState;
+  transcript: TranscriptEntry[];
+  toasts: Toast[];
+  card: CardState | null;
+  hoverLabel: string | null;
+  selection: { faces: number; edges: number };
+  cheatOpen: boolean;
+  settingsOpen: boolean;
+  race: RaceState;
+}
+
+const PREFS_KEY = "spoken-parts:ui";
+const DEFAULT_PREFS: Prefs = { snap: "1", dimensions: true, grid: true };
+
+export function loadPrefs(): Prefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const p = JSON.parse(raw) as Partial<Prefs>;
+    return {
+      snap: p.snap === "0.5" || p.snap === "1" || p.snap === "2" || p.snap === "kit" ? p.snap : DEFAULT_PREFS.snap,
+      dimensions: typeof p.dimensions === "boolean" ? p.dimensions : DEFAULT_PREFS.dimensions,
+      grid: typeof p.grid === "boolean" ? p.grid : DEFAULT_PREFS.grid,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function savePrefs(p: Prefs): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+  } catch {
+    // Storage can be full or blocked; the prefs then last for this visit only.
+  }
+}
+
+const EMPTY_PART: PartView = {
+  summary: { name: "part", steps: [], size: null, volume: 0, material: "aluminium", kit: "gobilda" },
+  steps: [],
+  hasPart: false,
+  material: "aluminium",
+  kit: "gobilda",
+  canUndo: false,
+  canRedo: false,
+  buildMs: 0,
+};
+
+const IDLE_BAR: BarState = { phase: "idle", id: 0, origin: "typed", text: "", chips: [], ok: true, say: "", ms: null, working: "" };
+
+const initialPrefs = loadPrefs();
+
+export const useApp = create<AppState>(() => ({
+  kernel: "loading",
+  kernelError: null,
+  restoring: false,
+  part: EMPTY_PART,
+  newestStep: null,
+  view: { display: "shaded", dimensions: initialPrefs.dimensions, grid: initialPrefs.grid, section: false, spin: false },
+  prefs: initialPrefs,
+  hub: "connecting",
+  exportDir: null,
+  lastMs: null,
+  busy: 0,
+  bar: IDLE_BAR,
+  transcript: [],
+  toasts: [],
+  card: null,
+  hoverLabel: null,
+  selection: { faces: 0, edges: 0 },
+  cheatOpen: false,
+  settingsOpen: false,
+  race: { visible: false, phase: "ready", startedAt: 0, elapsedMs: 0, sentences: 0 },
+}));
+
+const set = useApp.setState;
+const get = useApp.getState;
+
+let nextId = 1;
+export const newId = () => nextId++;
+
+type SessionLike = {
+  features: Feature[];
+  steps: StepStatus[];
+  geometry: Parameters<typeof summarize>[0]["geometry"];
+  material: string;
+  kit: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  buildMs: number;
+};
+
+/** Copy the session's current state into the store. */
+export function syncPart(s: SessionLike): void {
+  const before = get().part.steps;
+  const known = new Set(before.map((x) => x.id));
+  const steps: StepView[] = s.features.map((f, i) => {
+    const status = s.steps[i];
+    const d = describeFeature(f, status);
+    return { id: f.id, n: i + 1, kind: f.kind, feature: f, title: d.title, detail: d.detail, icon: d.icon, ok: status?.ok ?? true, error: status?.error };
+  });
+  // The step to draw attention to: the last one that was not there a moment ago.
+  let newest: string | null = null;
+  if (before.length || !get().restoring) {
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (!known.has(steps[i].id)) {
+        newest = steps[i].id;
+        break;
+      }
+    }
+  }
+  set({
+    part: {
+      summary: summarize(s),
+      steps,
+      hasPart: s.features.length > 0,
+      material: s.material,
+      kit: s.kit,
+      canUndo: s.canUndo,
+      canRedo: s.canRedo,
+      buildMs: s.buildMs,
+    },
+    newestStep: newest ?? get().newestStep,
+  });
+}
+
+export function setPrefs(patch: Partial<Prefs>): void {
+  const prefs = { ...get().prefs, ...patch };
+  savePrefs(prefs);
+  set({ prefs });
+}
+
+export function setView(patch: Partial<ViewState>): void {
+  const view = { ...get().view, ...patch };
+  set({ view });
+  // Dimension labels and the grid are remembered between visits.
+  const { prefs } = get();
+  if (view.dimensions !== prefs.dimensions || view.grid !== prefs.grid) setPrefs({ dimensions: view.dimensions, grid: view.grid });
+}
+
+const toastTimers = new Map<number, number>();
+
+export function toast(text: string, tone: Toast["tone"] = "info"): void {
+  const id = newId();
+  // Three at most: older ones give way so the corner never turns into a log.
+  const toasts = [...get().toasts, { id, tone, text }].slice(-3);
+  set({ toasts });
+  toastTimers.set(id, window.setTimeout(() => dismissToast(id), tone === "bad" ? 6000 : 3600));
+}
+
+export function dismissToast(id: number): void {
+  window.clearTimeout(toastTimers.get(id));
+  toastTimers.delete(id);
+  set({ toasts: get().toasts.filter((t) => t.id !== id) });
+}
+
+export function showCard(blocks: GlanceBlock[]): void {
+  set({ card: { id: newId(), blocks, pinned: false } });
+}
+
+export function pinCard(pinned: boolean): void {
+  const card = get().card;
+  if (card) set({ card: { ...card, pinned } });
+}
+
+export function closeCard(id?: number): void {
+  const card = get().card;
+  if (card && (id === undefined || card.id === id)) set({ card: null });
+}
+
+export function pushTranscript(entry: TranscriptEntry): void {
+  set({ transcript: [...get().transcript, entry].slice(-6) });
+}
+
+export function setBar(patch: Partial<BarState>): void {
+  set({ bar: { ...get().bar, ...patch } });
+}
+
+export function busy(delta: 1 | -1): void {
+  set({ busy: Math.max(0, get().busy + delta) });
+}
