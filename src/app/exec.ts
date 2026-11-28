@@ -14,6 +14,7 @@ import { KERNEL_TIMEOUT, START_FAILED } from "../kernel/client";
 import { clockCommand, countSentence, stopRace } from "./race";
 import { interpret } from "./ai";
 import { getViewport, pointerSummary, session } from "./runtime";
+import { SIZES } from "./viewport/theme";
 import type { Origin } from "./store";
 import type { ViewportApi } from "./viewport-api";
 import { busy, closeCard, newId, pushTranscript, setBar, setView, showCard, toast, useApp } from "./store";
@@ -268,6 +269,46 @@ function applyEffect(e: UiEffect): void {
   }
 }
 
+/** The longest side of a picture sent back for "look", in pixels: enough to judge a part, small enough to travel. */
+const LOOK_MAX_PX = 1024;
+
+/**
+ * The view as a JPEG data URL, for an agent that asked to look. Waits for a
+ * camera move to finish first. Empty when there is nothing to draw (no
+ * viewport, or a tab with no size).
+ */
+async function lookPicture(moved: boolean): Promise<string> {
+  if (moved) await new Promise((r) => setTimeout(r, SIZES.viewTweenMs + 150));
+  const vp = getViewport();
+  if (!vp) return "";
+  let png = "";
+  try {
+    png = vp.snapshot();
+  } catch (e) {
+    console.error("look:", e);
+    return "";
+  }
+  if (!png) return "";
+  const img = new Image();
+  img.src = png;
+  try {
+    await img.decode();
+  } catch {
+    return "";
+  }
+  const scale = Math.min(1, LOOK_MAX_PX / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  // JPEG has no transparency: the app's own background, so the picture looks like the screen.
+  ctx.fillStyle = getComputedStyle(document.body).backgroundColor || "#0d0f12";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
 function toWire(r: ExecResult, files: WireFile[] | undefined): WireResult {
   const out: WireResult = { ok: r.ok, type: r.type, say: r.say, changed: r.changed };
   if (r.card) out.card = r.card;
@@ -391,6 +432,10 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
       results[i] = r;
       const cmd = commands[i];
       for (const e of r.effects ?? []) applyEffect(e);
+      if (r.ok && r.type === "look") {
+        const image = await lookPicture(!!r.effects?.length);
+        results[i] = { ...r, data: { ...r.data, image }, ...(image ? {} : { say: "The view could not be captured: the Spoken Parts tab has no size. Bring it to the front and try again." }) };
+      }
       if (r.ok && r.changed && cmd && usesPointer(cmd) && hover) onViewport((vp) => vp.flashAt(hover.point, flashLabel(cmd)));
       let files: WireFile[] | undefined;
       if (r.files?.length) {

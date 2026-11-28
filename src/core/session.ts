@@ -10,7 +10,7 @@ import type { SavedState, SessionApi } from "./protocol";
 import { counterbore, countersink, findKit, findMaterial, holeDiameter, KITS, MATERIALS, metricSpec, MOTOR_MOUNTS } from "./standards";
 import type {
   Anchor, BaseDim, Command, EdgeClass, EdgeSel, EdgeTarget, ExecResult, ExportedFile, FaceMeta, FaceRef, FaceTarget, Feature,
-  FeatureKind, FeatureTarget, GlanceBlock, HoleFeature, Kernel, PartGeometry, PatternFeature, PocketFeature, PointerContext, SlotFeature, StepStatus, UiEffect, Vec3, Where,
+  FeatureKind, FeatureTarget, GlanceBlock, HoleFeature, Kernel, OnIds, PartGeometry, PatternFeature, PocketFeature, PointerContext, SlotFeature, StepStatus, UiEffect, Vec3, Where,
 } from "./types";
 import { NO_POINTER } from "./types";
 
@@ -30,8 +30,19 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const KIND_NAME: Record<FeatureKind, string> = {
   plate: "plate", lbracket: "bracket", disc: "disc", extrude: "extrude", hole: "hole", slot: "slot", pocket: "pocket",
-  pattern: "pattern", cpattern: "pattern", fillet: "fillet", chamfer: "chamfer", grid: "hole grid",
+  pattern: "pattern", cpattern: "pattern", fillet: "fillet", chamfer: "chamfer", grid: "hole grid", script: "script",
 };
+/** The longest script a step may hold, in characters. */
+const SCRIPT_MAX = 20000;
+/** Most faces and edges a scene summary lists; the rest are counted, not listed. */
+const SCENE_FACES = 60;
+const SCENE_EDGES = 80;
+const EDGE_CLASSES: EdgeClass[] = ["outline", "vertical", "top", "bottom", "holes"];
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const v2 = (v: Vec3): Vec3 => [r2(v[0]), r2(v[1]), r2(v[2])];
+const SIDES: [string, Vec3][] = [["top", [0, 0, 1]], ["bottom", [0, 0, -1]], ["front", [0, -1, 0]], ["back", [0, 1, 0]], ["left", [-1, 0, 0]], ["right", [1, 0, 0]]];
+/** "top" for a face whose normal points straight up, and so on; null for a slanted or curved one. */
+const sideOf = (n: Vec3): string | null => SIDES.find(([, d]) => dot(d, n) > 0.999)?.[0] ?? null;
 /** Edits that change the thing a pattern copies, not the pattern: its size, not its spacing. */
 const SIZE_PARAMS = new Set(["diameter", "depth", "size", "length", "width", "height", "radius", "angle", "inset"]);
 
@@ -96,7 +107,8 @@ export class Session implements SessionApi {
   async exec(cmd: Command, ptr: PointerContext = NO_POINTER): Promise<ExecResult> {
     try {
       checkNumbers(cmd);
-      return await this.dispatch(cmd, ptr ?? NO_POINTER);
+      const aim = "aim" in cmd ? cmd.aim : undefined;
+      return await this.dispatch(cmd, aim ? this.aimed(aim) : (ptr ?? NO_POINTER));
     } catch (e) {
       // Anything that is not one of our own sentences is kernel or program text: never read that to a person.
       const say = e instanceof Oops ? e.message : "That did not work, and nothing changed. Try a smaller size or say it another way.";
@@ -122,6 +134,21 @@ export class Session implements SessionApi {
   private need(): PartGeometry {
     if (!this.geometry) throw new Oops(START_HINT);
     return this.geometry;
+  }
+
+  /** A pointer made of face and edge numbers from a scene summary, standing in for the mouse. */
+  private aimed(on: OnIds): PointerContext {
+    const g = this.need();
+    const again = "Face and edge numbers change whenever the part changes: ask for the part again.";
+    if (on.face !== undefined && !(Number.isInteger(on.face) && on.face >= 0 && on.face < g.faces.length)) throw new Oops(`There is no face ${on.face}. ${again}`);
+    for (const e of on.edges ?? []) {
+      if (!(Number.isInteger(e) && e >= 0 && e < g.edges.length)) throw new Oops(`There is no edge ${e}. ${again}`);
+    }
+    const face = on.face === undefined ? null : g.faces[on.face];
+    return {
+      hover: face && on.face !== undefined ? { kind: "face", face: on.face, point: this.faceCentre(face) } : null,
+      selection: { faces: [], edges: [...(on.edges ?? [])] },
+    };
   }
 
   /** Rebuild with `next`; keep it only if nothing that worked before is now broken. */
@@ -736,7 +763,135 @@ export class Session implements SessionApi {
       }
       case "export":
         return this.export(cmd.formats, cmd.send);
+      case "look": {
+        this.need();
+        // The tab renders the picture once the camera has arrived.
+        return { ok: true, type: "look", say: cmd.view ? `Here is the ${cmd.view === "iso" ? "isometric" : cmd.view} view.` : "Here is the part as it is on screen.", changed: false, effects: cmd.view ? [{ ui: "view", view: cmd.view }] : [], data: { look: true } };
+      }
+      case "scene": {
+        const data = this.scene(ptr);
+        const g = this.geometry;
+        return { ok: true, type: "scene", say: g ? `${partName(this.features)}: ${plural(this.features.length, "step")}, ${plural(g.faces.length, "face")}, ${plural(g.edges.length, "edge")}.` : "There is no part yet.", changed: false, data };
+      }
+      case "script":
+        return this.script(cmd, ptr);
     }
+  }
+
+  // ---------------------------------------------------------------- scripts
+
+  private async script(cmd: Extract<Command, { type: "script" }>, ptr: PointerContext): Promise<ExecResult> {
+    const code = cmd.code.trim();
+    if (!code) throw new Oops("The script is empty. Send replicad code that returns a solid.");
+    if (code.length > SCRIPT_MAX) throw new Oops(`The script is ${code.length} characters long; keep it under ${SCRIPT_MAX}.`);
+    const name = (cmd.name ?? "").trim().slice(0, 40) || "script";
+    const params: Record<string, number> = {};
+    for (const [k, v] of Object.entries(cmd.params ?? {})) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(k)) throw new Oops(`"${k}" is not a usable param name: letters, digits and underscores, starting with a letter.`);
+      params[k] = v;
+    }
+    let at: Anchor | undefined;
+    if (cmd.where) at = this.anchor(cmd.where.at === "corners" ? { at: "pointer" } : cmd.where, ptr, "script", undefined, 0).anchor;
+    const f: Feature = { id: this.id(), kind: "script", name, code, params, ...(at ? { at } : {}) };
+    return this.commit("script", [...this.features, f], (_steps, g) => {
+      const size = g ? ` The part is now ${mm(g.max[0] - g.min[0])} × ${mm(g.max[1] - g.min[1])} × ${mm(g.max[2] - g.min[2])} mm.` : "";
+      return `Added the ${name} script as step ${this.features.length}.${size}`;
+    });
+  }
+
+  // ---------------------------------------------------------------- scene summary
+
+  /** What one step holds, in numbers: its sizes, where it sits, and a script's params. */
+  private values(f: Feature): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(f)) {
+      if (k === "id" || k === "kind" || k === "code") continue;
+      if (typeof v === "number") out[k] = r2(v);
+      else if (typeof v === "string") out[k] = v;
+      else if (k === "at") {
+        const list = (Array.isArray(v) ? v : [v]) as Anchor[];
+        out.at = list.slice(0, 12).map((a) => v2(a.p));
+        if (list.length > 12) out.more_spots = list.length - 12;
+      } else if (k === "params") out.params = v;
+      else if (k === "face" && v && typeof v === "object") out.face = sideOf((v as FaceRef).n) ?? v2((v as FaceRef).n);
+      else if (k === "sel" && v && typeof v === "object") out.edges = (v as EdgeSel).mode === "class" ? (v as { cls: string }).cls : `${(v as { refs: unknown[] }).refs.length} picked`;
+      else if (k === "layout" && v && typeof v === "object") out.layout = (v as { type: string }).type;
+    }
+    return out;
+  }
+
+  /**
+   * The part in numbers for an agent: every step with its values, the faces
+   * and edges with the indices the tools accept (face_id, edge_ids), and what
+   * the mouse is on. Indices are only good until the part changes.
+   */
+  private scene(ptr: PointerContext): Record<string, unknown> {
+    const g = this.geometry;
+    const steps = this.features.map((f, i) => {
+      const d = describeFeature(f, this.steps[i]);
+      const s = this.steps[i];
+      return { n: i + 1, kind: f.kind, title: d.title, detail: d.detail, ok: s?.ok ?? true, ...(s?.error ? { error: s.error } : {}), values: this.values(f) };
+    });
+    if (!g) return { name: partName(this.features), steps, faces: [], edges: [], note: "There is no part yet." };
+
+    const facesByArea = g.faces.map((f, i) => ({ f, i })).sort((a, b) => b.f.area - a.f.area);
+    const faces = facesByArea.slice(0, SCENE_FACES).sort((a, b) => a.i - b.i).map(({ f, i }) => {
+      const side = f.type === "plane" ? sideOf(f.n) : null;
+      return {
+        id: i,
+        type: f.type,
+        ...(side ? { side } : f.type === "plane" ? { normal: v2(f.n) } : {}),
+        center: v2(f.type === "plane" ? this.faceCentre(f) : f.c),
+        size: v2(sub(f.max, f.min)),
+        area: r2(f.area),
+        ...(g.faceStep?.[i] !== undefined ? { step: g.faceStep[i] + 1 } : {}),
+      };
+    });
+
+    const classesOf = (i: number) => EDGE_CLASSES.filter((cls) => edgeInClass(g.edges[i], cls, g.min, g.max));
+    const counts = Object.fromEntries(EDGE_CLASSES.map((cls) => [cls, g.edges.filter((e) => edgeInClass(e, cls, g.min, g.max)).length]));
+    // The outer edges first: they are the ones people round. Hole edges come after, then the rest.
+    const rank = (i: number) => {
+      const c = classesOf(i);
+      return c.includes("outline") || c.includes("vertical") ? 0 : c.includes("top") || c.includes("bottom") ? 1 : c.includes("holes") ? 2 : 3;
+    };
+    const real = g.edges.map((_, i) => i).filter((i) => !g.edges[i].seam);
+    const listed = [...real].sort((a, b) => rank(a) - rank(b) || a - b).slice(0, SCENE_EDGES).sort((a, b) => a - b);
+    const edges = listed.map((i) => {
+      const e = g.edges[i];
+      return {
+        id: i,
+        type: e.type,
+        mid: v2(e.mid),
+        len: r2(e.len),
+        ...(e.type === "line" ? { dir: v2(e.dir) } : {}),
+        ...(e.r !== undefined ? { r: r2(e.r) } : {}),
+        classes: classesOf(i),
+      };
+    });
+
+    const hover = ptr.hover;
+    return {
+      name: partName(this.features),
+      units: "mm",
+      size: v2(sub(g.max, g.min)),
+      min: v2(g.min),
+      max: v2(g.max),
+      volume: r2(g.volume),
+      material: this.material,
+      kit: this.kit,
+      steps,
+      faces,
+      ...(g.faces.length > faces.length ? { faces_not_listed: g.faces.length - faces.length } : {}),
+      edges,
+      ...(real.length > edges.length ? { edges_not_listed: real.length - edges.length } : {}),
+      edge_counts: counts,
+      pointer: {
+        on: hover ? (hover.kind === "face" ? { face: hover.face } : { edge: hover.edge }) : null,
+        selected: ptr.selection,
+      },
+      note: "face and edge ids are indices into this part as it is now; they change after any change to the part, so read the part again before using them.",
+    };
   }
 
   private ui(type: Command["type"], effect: UiEffect, say: string): ExecResult {
@@ -1253,6 +1408,16 @@ export class Session implements SessionApi {
           const val = set(f[k]);
           said = `${step}: grid ${k === "dia" ? "hole size" : "pitch"} is now ${mm(val)}.`;
           return { ...f, [k]: val };
+        }
+        case "script": {
+          const names = Object.keys(f.params);
+          if (!names.length) throw new Oops(`${step}, the ${f.name} script, has no params to change. Add a new script step instead.`);
+          // Its own name for the number, else the only number it has.
+          const key = cmd.scriptParam ?? (p && names.includes(p) ? p : names.length === 1 ? names[0] : undefined);
+          if (!key || !names.includes(key)) throw new Oops(`Say which param of the ${f.name} script to change: ${names.join(", ")}.`);
+          const next = cmd.value !== undefined ? cmd.value : f.params[key] + (cmd.delta ?? 0);
+          said = `${step}: ${key} is now ${mm(round(next, 0.001))}.`;
+          return { ...f, params: { ...f.params, [key]: round(next, 0.001) } };
         }
       }
     };

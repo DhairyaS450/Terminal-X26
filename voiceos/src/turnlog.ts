@@ -247,8 +247,9 @@ export class TurnLog {
 }
 
 /** The text the user saw for a tool result: its `say`, or the error. */
-export function replyText(result: { content: { type: string; text: string }[]; isError?: boolean }): string {
-  const text = result.content[0]?.text ?? "";
+export function replyText(result: { content: { type: string; text?: string }[]; isError?: boolean }): string {
+  // A picture from "look" comes first; the words are the text block.
+  const text = result.content.find((c) => c.type === "text")?.text ?? "";
   if (result.isError) return text;
   try {
     const data: unknown = JSON.parse(text);

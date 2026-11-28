@@ -7,7 +7,7 @@ import { Earcut } from "three/src/extras/Earcut.js";
 import { add, circleFrom3, clean, cross, dist, dot, edgeInClass, faceAxes, fromRel, len, mul, rotateAbout, sub, thinnestSection, unit } from "../core/geom";
 import type {
   Anchor, BuildResult, EdgeMeta, EdgeRef, EdgeSel, ExportFormat, FaceMeta, FaceRef, Feature, HoleFeature, Kernel,
-  PartGeometry, PocketFeature, SlotFeature, StepStatus, Vec3, WallReport,
+  PartGeometry, PocketFeature, ScriptFeature, SlotFeature, StepStatus, Vec3, WallReport,
 } from "../core/types";
 import { ProfileError, toDXF } from "./dxf";
 
@@ -596,7 +596,55 @@ function blend(shape: Solid, kind: "fillet" | "chamfer", size: number, picked: n
   }
 }
 
+// ---------------------------------------------------------------- script steps
+
+/**
+ * Names a script may not reach. They are shadowed by parameters of the same
+ * name, so a script cannot fetch, message the page, start workers or open
+ * storage by name. This is not a hard sandbox (eval cannot be shadowed in
+ * strict code, and the Function constructor can still be reached through any
+ * function's prototype); the code comes from the
+ * person's own agent on this computer, and the kernel's time limit stops a
+ * script that never ends.
+ */
+const SCRIPT_BLOCKED = [
+  "self", "globalThis", "window", "document", "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts",
+  "postMessage", "close", "indexedDB", "caches", "Worker", "SharedWorker", "BroadcastChannel", "navigator", "location",
+  "Function", "setTimeout", "setInterval", "queueMicrotask", "Request", "Response",
+];
+/** The names a script gets besides replicad's: everything else replicad exports is in scope by its own name. */
+const SCRIPT_GIVEN = ["replicad", "base", "params", "at"];
+const SCRIPT_NAMES = Object.keys(r).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && !SCRIPT_GIVEN.includes(k) && !SCRIPT_BLOCKED.includes(k));
+const compiled = new Map<string, (...args: unknown[]) => unknown>();
+
+/** What a script step needs back: a solid the following steps can drill, cut and round. */
+function isSolid(v: unknown): v is Solid {
+  const s = v as { fuse?: unknown; cut?: unknown; fillet?: unknown } | null;
+  return !!s && typeof s.fuse === "function" && typeof s.cut === "function" && typeof s.fillet === "function";
+}
+
+function runScript(shape: Solid | null, f: ScriptFeature): Solid {
+  let fn = compiled.get(f.code);
+  if (!fn) {
+    try {
+      fn = new Function(...SCRIPT_GIVEN, ...SCRIPT_BLOCKED, `"use strict";\nconst { ${SCRIPT_NAMES.join(", ")} } = replicad;\n${f.code}\n`) as (...args: unknown[]) => unknown;
+    } catch (e) {
+      throw new StepError(`The script does not parse: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (compiled.size > 64) compiled.clear();
+    compiled.set(f.code, fn);
+  }
+  // The step before is cached and shared: the script gets a copy it may change or delete.
+  const base = shape ? (shape.clone() as Solid) : null;
+  const at = f.at ? { point: [...f.at.p], normal: [...f.at.n] } : null;
+  const out = fn(r, base, { ...f.params }, at, ...SCRIPT_BLOCKED.map(() => undefined));
+  if (out && typeof (out as { then?: unknown }).then === "function") throw new StepError("The script returned a promise. Return the shape itself: no async, no await.");
+  if (!isSolid(out)) throw new StepError(out === undefined ? "The script returned nothing. End it with return and the solid, for example return base.fuse(rib)." : "The script did not return a solid. Return a 3D shape, for example the result of extrude, fuse or cut.");
+  return out;
+}
+
 function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature>): { shape: Solid; count?: number } {
+  if (f.kind === "script") return { shape: runScript(shape, f) };
   if (f.kind === "plate") return { shape: r.makeBaseBox(f.w, f.d, f.t) };
   if (f.kind === "disc") return { shape: r.makeCylinder(f.dia / 2, f.t) };
   if (f.kind === "lbracket") {
@@ -698,6 +746,9 @@ function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature
 function explain(e: unknown, f: Feature): string {
   if (e instanceof StepError) return e.message;
   switch (f.kind) {
+    case "script":
+      // Read by the agent that wrote the code, so it can fix it.
+      return `The script failed: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`;
     case "fillet":
       return `A ${f.r} mm fillet does not fit on those edges.`;
     case "chamfer":

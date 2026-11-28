@@ -106,6 +106,20 @@
       },
       "expectedGlanceBlocks": 3
     },
+    "look": {
+      "args": {
+        "view": "iso"
+      },
+      "expectedGlanceBlocks": 3
+    },
+    "run_script": {
+      "args": {
+        "name": "boss",
+        "code": "const boss = makeCylinder(params.r, params.h).translate(30, 20, 3); return base.fuse(boss);",
+        "params": "{\"r\": 4, \"h\": 6}"
+      },
+      "expectedGlanceBlocks": 3
+    },
     "open_app": {
       "args": {},
       "expectedGlanceBlocks": 3

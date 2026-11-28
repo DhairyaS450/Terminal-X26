@@ -131,7 +131,8 @@ const readTool = (result) => {
   } catch {
     json = null;
   }
-  return { text, json, isError: !!result.isError };
+  const images = Array.isArray(result.content) ? result.content.filter((c) => c?.type === "image" && typeof c.data === "string") : [];
+  return { text, json, isError: !!result.isError, images };
 };
 
 /** An agent tool call, timed. */
@@ -770,6 +771,9 @@ async function main() {
     await page.locator('[data-testid="command-input"]').focus();
     await settled();
 
+    // ---- The agent's own tools: the scene in numbers, aiming by id, a script step, and a look.
+    await agentTools(agent);
+
     // ---- The standard verifier, in real mode against this hub and tab.
     if (process.env.FULL_E2E_NO_VERIFY !== "1") {
       const out = spawnSync(process.execPath, [join(ROOT, "voiceos", "verify.mjs")], { cwd: ROOT, env: { ...process.env, SPOKEN_PARTS_PORT: String(PORT) }, encoding: "utf8", windowsHide: true, timeout: 300000 });
@@ -820,6 +824,70 @@ async function main() {
       }
     }
   }
+}
+
+/**
+ * get_part_state, round_edges by edge_ids, run_script (add, edit a param,
+ * a broken script) and look, on a fresh plate, through the agent's server.
+ * Runs after the demo: the verifier that follows replaces the part anyway.
+ */
+async function agentTools(agent) {
+  let r = await tool(agent, "create_part", { shape: "plate", length: 80, width: 50, thickness: 4 });
+  let p = await steps(1);
+  check("tools: a fresh 80 x 50 x 4 plate", !r.isError && p.max && near(p.max[0] - p.min[0], 80, 1e-3), short(r.text));
+
+  // The scene summary: every face and edge with an id, and the steps with their values.
+  r = await tool(agent, "get_part_state", {});
+  const scene = r.json?.results?.[0]?.data;
+  const top = scene?.faces?.find((f) => f.side === "top");
+  check("get_part_state lists faces with sides and ids", !r.isError && Array.isArray(scene?.faces) && scene.faces.length === 6 && !!top && near(top.center[2], 4, 1e-3), short(scene ?? r.text, 400), `${scene?.faces?.length} faces, ${scene?.edges?.length} edges`);
+  check("get_part_state lists the steps with their values", scene?.steps?.[0]?.values?.w === 80 && scene?.steps?.[0]?.values?.t === 4, short(scene?.steps));
+  const corners = (scene?.edges ?? []).filter((e) => e.classes?.includes("vertical")).map((e) => e.id);
+  check("get_part_state names the four corner edges", corners.length === 4, short(scene?.edges, 400));
+
+  // Aim by id: fillet two of the corners, chosen by number, not by the mouse.
+  r = await tool(agent, "round_edges", { kind: "fillet", size: 5, edge_ids: corners.slice(0, 2).join(", ") });
+  p = await steps(2);
+  check("round_edges with edge_ids fillets exactly those edges", !r.isError && p.ok && p.counts[1] === 2, short(r.text), short(p.counts));
+
+  // A face by id: a hole at the centre of the top face. The fillet renumbered the faces, so read them again.
+  const again = (await tool(agent, "get_part_state", {})).json?.results?.[0]?.data;
+  const topNow = again?.faces?.find((f) => f.side === "top");
+  r = await tool(agent, "add_hole", { diameter: 6, face_id: topNow?.id });
+  p = await steps(3);
+  const centre = holesAt(p, 4).find((h) => near(h.x, 0, 0.05) && near(h.y, 0, 0.05));
+  check("add_hole with face_id drills at that face's centre", !r.isError && p.ok && !!centre && near(centre.r, 3, 0.01), short(r.text), short(holesAt(p, 4)));
+
+  // A script step: a round boss on the top face, its sizes in params.
+  const code = "const boss = makeCylinder(params.r, params.h).translate(params.x, 0, 4); return base.fuse(boss);";
+  r = await tool(agent, "run_script", { name: "boss", code, params: { r: 6, h: 10, x: 25 } });
+  p = await steps(4);
+  check("run_script adds a step and the part grows by the boss", !r.isError && p.ok && p.kinds[3] === "script" && near(p.max[2], 14, 1e-3), short(r.text), `max z ${p.max?.[2]}`);
+  const z = p.max[2];
+
+  // Its param changes like any other number, and the step reruns.
+  r = await tool(agent, "edit_feature", { action: "change", step: 4, script_param: "h", value: 16 });
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && near(q.max[2], 20, 1e-3) ? q : null;
+  });
+  check("edit_feature changes a script param and the script reruns", !r.isError && !!p && p.n === 4, short(r.text), `max z ${p?.max?.[2]} (was ${z})`);
+
+  // A broken script fails with the reason, and nothing changes.
+  r = await tool(agent, "run_script", { name: "broken", code: "return drawNothing(3);" });
+  p = await part();
+  check("a broken script fails with the reason and changes nothing", r.isError && /script failed/i.test(r.text ?? "") && /drawNothing/.test(r.text ?? "") && p.n === 4, short(r.text));
+  r = await tool(agent, "run_script", { name: "empty", code: "const a = 1;" });
+  check("a script that returns no solid says so", r.isError && /returned nothing/i.test(r.text ?? ""), short(r.text));
+
+  // Look: a picture of the part, as an image block, from the iso view.
+  r = await tool(agent, "look", { view: "iso" });
+  const img = r.images?.[0];
+  const bytes = img ? Buffer.from(img.data, "base64") : Buffer.alloc(0);
+  check("look returns a JPEG picture of the part", !r.isError && img?.mimeType === "image/jpeg" && bytes.length > 2000 && bytes[0] === 0xff && bytes[1] === 0xd8, short(r.text), `${bytes.length} bytes`);
+  check("look sends the picture only as an image block", !(r.text ?? "").includes("base64"), short(r.text));
+  await shot("T-agent-tools.png");
+
 }
 
 function grid() {

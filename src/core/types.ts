@@ -161,6 +161,21 @@ export interface GridFeature extends FeatureBase {
   kit: string;
 }
 
+/**
+ * A step made by code: a replicad script that gets the part so far (`base`,
+ * null when it is the first step), its own numbers (`params`) and the spot it
+ * was pointed at (`at`), and returns the new solid. It reruns on every
+ * rebuild, so editing a number before it, or one of its params, works as for
+ * any other step.
+ */
+export interface ScriptFeature extends FeatureBase {
+  kind: "script";
+  name: string;
+  code: string;
+  params: Record<string, number>;
+  at?: Anchor;
+}
+
 export type Feature =
   | PlateFeature
   | BracketFeature
@@ -173,7 +188,8 @@ export type Feature =
   | CircularPatternFeature
   | FilletFeature
   | ChamferFeature
-  | GridFeature;
+  | GridFeature
+  | ScriptFeature;
 
 export type FeatureKind = Feature["kind"];
 
@@ -201,6 +217,17 @@ export type Where =
 export type EdgeTarget = "pointer" | EdgeClass;
 export type FaceTarget = "pointer" | "top" | "bottom" | "front" | "back" | "left" | "right";
 
+/**
+ * Faces and edges named by their index in the current geometry (as the scene
+ * summary lists them), in place of the mouse: `face` stands for the face under
+ * the cursor, `edges` for the selected edges. Indices change whenever the part
+ * changes, so they only mean something right after a scene summary.
+ */
+export interface OnIds {
+  face?: number;
+  edges?: number[];
+}
+
 export type ViewName = "top" | "bottom" | "front" | "back" | "left" | "right" | "iso" | "flip" | "fit";
 export type InspectQuestion = "mass" | "size" | "fit" | "wall" | "volume" | "holes" | "summary";
 export type ExportFormat = "stl" | "step" | "dxf";
@@ -218,7 +245,7 @@ export type Command =
       holes?: { count?: number; spec?: string; dia?: number };
     }
   /** `these`: the sentence said these/those, so a selected face wins over the face under the cursor. */
-  | { type: "extrude"; dist: number; face: FaceTarget; these?: boolean }
+  | { type: "extrude"; dist: number; face: FaceTarget; these?: boolean; aim?: OnIds }
   | {
       type: "hole";
       spec?: string;
@@ -233,16 +260,18 @@ export type Command =
       face?: FaceTarget;
       /** A bolt circle: n holes on a circle of this diameter around `where`. */
       circle?: { n: number; dia: number };
+      aim?: OnIds;
     }
-  | { type: "slot"; len?: number; wid?: number; ang?: number; depth?: number; where: Where; face?: FaceTarget }
-  | { type: "pocket"; w?: number; h?: number; depth?: number; r?: number; where: Where; face?: FaceTarget }
+  | { type: "slot"; len?: number; wid?: number; ang?: number; depth?: number; where: Where; face?: FaceTarget; aim?: OnIds }
+  | { type: "pocket"; w?: number; h?: number; depth?: number; r?: number; where: Where; face?: FaceTarget; aim?: OnIds }
   | { type: "pattern"; nx: number; ny: number; dx?: number; dy?: number; target?: FeatureTarget }
   | { type: "cpattern"; n: number; target?: FeatureTarget }
   /** `these: false`: the sentence said this/that, so the edge or face under the cursor wins over a selection. */
-  | { type: "fillet"; r: number; edges: EdgeTarget; these?: boolean }
-  | { type: "chamfer"; d: number; edges: EdgeTarget; these?: boolean }
-  | { type: "kit"; what: "grid" | "nema17" | "nema23"; kit?: string; where: Where; face?: FaceTarget }
-  | { type: "edit"; target: FeatureTarget; param?: string; value?: number; delta?: number; spec?: string }
+  | { type: "fillet"; r: number; edges: EdgeTarget; these?: boolean; aim?: OnIds }
+  | { type: "chamfer"; d: number; edges: EdgeTarget; these?: boolean; aim?: OnIds }
+  | { type: "kit"; what: "grid" | "nema17" | "nema23"; kit?: string; where: Where; face?: FaceTarget; aim?: OnIds }
+  /** `scriptParam`: the name of a number in a script step's params. */
+  | { type: "edit"; target: FeatureTarget; param?: string; value?: number; delta?: number; spec?: string; scriptParam?: string }
   | { type: "resize"; dim: BaseDim; value?: number; delta?: number }
   | { type: "delete"; target: FeatureTarget }
   | { type: "move"; target: FeatureTarget; dir: "left" | "right" | "up" | "down"; dist: number }
@@ -259,7 +288,13 @@ export type Command =
   | { type: "material"; material: string }
   | { type: "kitset"; kit: string }
   | { type: "export"; formats: ExportFormat[]; send?: string }
-  | { type: "select"; what: "clear" | EdgeClass };
+  | { type: "select"; what: "clear" | EdgeClass }
+  /** A picture of the part for whoever asked: the tab renders it, from `view` if given. */
+  | { type: "look"; view?: ViewName }
+  /** The part in numbers: steps with their values, faces and edges with indices to aim at. */
+  | { type: "scene" }
+  /** Add a step made by a replicad script (see ScriptFeature). `where` places `at`. */
+  | { type: "script"; code: string; name?: string; params?: Record<string, number>; where?: Where; aim?: OnIds };
 
 export type CommandType = Command["type"];
 
