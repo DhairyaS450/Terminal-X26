@@ -5,24 +5,26 @@ voice CAD app for plates and brackets: you point with the mouse and say what
 you want.
 
 It is generated. Do not edit these files; change `voiceos/src` or
-`src/core/tools.ts` in the Spoken Parts project and run `npm run build:voiceos`.
+`src/core/tools.ts` in the Spoken Parts project and run `npm run build`.
 
-## Install
+## The MCP server
 
-1. In the Spoken Parts project run `npm install`, then `npm run build`.
-2. In VoiceOS open Settings, Agent Mode, Integrations, and choose **Install from folder**.
-3. Pick this folder: `C:\Coding\spoken-parts\voiceos\integration`
+The Spoken Parts hub serves the MCP server over HTTP at
+`http://127.0.0.1:4517/mcp` (Streamable HTTP, stateless). There is no process to
+start: run `npm start` in the project and keep the browser tab open. The
+manifest's runtime is `remote-mcp` at that URL.
 
-VoiceOS runs `bun server.ts` here. The server talks to the Spoken Parts hub on
-this computer (port 4517, or the SPOKEN_PARTS_PORT environment variable). Only
-making a part ("start a plate 96 by 64") or "open Spoken Parts" starts the hub
-and opens the browser tab; any other request while the app is closed answers
-"Spoken Parts is not open" and opens nothing.
+Any MCP client can use the same URL. Preferences can be set on it:
+`?FAST_COMMANDS=false` sends every sentence through the agent, and
+`?SPOKEN_PARTS_TURN_LOG=off` stops the command log.
 
-## Reload after a change
+## Link it to VoiceOS
 
-Run `npm run build:voiceos`, then press **Reload** on the Spoken Parts page in
-VoiceOS. It reads the manifest again and restarts the server.
+1. In the Spoken Parts project run `npm install`, `npm run build`, then `npm start`.
+2. In VoiceOS, add the integration: **Install from folder** with this folder,
+   or add `http://127.0.0.1:4517/mcp` as an MCP server by hand.
+3. After a rebuild, run `npm start` again (it replaces the older hub), then
+   press **Reload** on the Spoken Parts page in VoiceOS.
 
 ## What to say
 
@@ -55,13 +57,8 @@ Generic words such as "undo", "top", "never mind" or "how big is it" need the
 tab to have focus, because they could be meant for anything.
 
 Then the command runs at once, with no wait for the agent, and a dictated
-command is not pasted. Everything else goes on untouched. The server talks only
-to the Spoken Parts hub on this computer (127.0.0.1); nothing leaves it.
-
-On Windows, VoiceOS (checked on 0.1.43) does not pass dictation to integrations:
-it names the front app by process name only, and dictation hooks are matched by
-bundle id. Dictate into the Spoken Parts command bar instead; the app runs what
-is pasted there. Agent Mode works the same on both systems.
+command is not pasted. Everything else goes on untouched. The MCP server is the
+hub on this computer (127.0.0.1); nothing leaves it.
 
 Turn it off with the **Fast commands** switch in the integration's settings, or
 with the Transcript access toggle on its page.
@@ -71,18 +68,15 @@ with the Transcript access toggle on its page.
 From the Spoken Parts project:
 
 - `node voiceos/validate.mjs` checks the manifest against the VoiceOS rules.
-- `node voiceos/verify.mjs --mock-hub` talks real MCP to `server.ts` with a stand-in hub.
-- `node voiceos/verify.mjs` does the same against the running app. It needs an open
-  tab and it replaces the part in it, so save your work first.
-- `node voiceos/e2e.mjs` runs the whole chain with nothing faked: it builds the app,
-  starts the real hub on a spare port, opens the app in headless Chrome and drives
-  it through this server, pointer included.
+- `node voiceos/verify.mjs --mock-hub` talks real MCP over HTTP to the built server with a stand-in hub.
+- `node voiceos/verify.mjs` does the same against the running hub's /mcp. It needs an
+  open tab and it replaces the part in it, so save your work first.
+- `npm run e2e` runs the whole product with nothing faked.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
 | `voiceos.integration.json` | The manifest: 15 tools, 30 fast intents, hooks, speech vocabulary. |
-| `server.ts` | The MCP server, one bundled file. |
 | `voiceos.integration.preview.json` | Safe sample arguments for every tool. |
 | `icon.png` | The app icon. |

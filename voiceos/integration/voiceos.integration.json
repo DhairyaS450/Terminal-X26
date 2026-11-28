@@ -20,11 +20,8 @@
     "name": "Spoken Parts"
   },
   "runtime": {
-    "kind": "local-mcp",
-    "command": "bun",
-    "args": [
-      "server.ts"
-    ]
+    "kind": "remote-mcp",
+    "url": "http://127.0.0.1:4517/mcp"
   },
   "permissions": [
     {
@@ -43,6 +40,13 @@
       "name": "FAST_COMMANDS",
       "title": "Fast commands",
       "description": "Run short CAD commands the moment you stop speaking, while the Spoken Parts tab is open. Off sends everything through the agent.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "name": "SPOKEN_PARTS_TURN_LOG",
+      "title": "Keep a command log",
+      "description": "Write each CAD sentence and the tool calls VoiceOS made for it to .spoken-parts/voiceos-turns.jsonl in your user folder, to check how well commands are understood. Only sentences Spoken Parts took part in. Stays on this computer.",
       "type": "boolean",
       "default": true
     }

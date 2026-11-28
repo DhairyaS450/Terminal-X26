@@ -955,6 +955,8 @@ export function validateFolder(path = DEFAULT_MANIFEST) {
     const entry = (manifest.runtime.args ?? []).find((a) => /\.(?:ts|js|mjs)$/.test(a));
     if (entry && !existsSync(join(folder, entry))) failWith("runtime", [`${join(folder, entry)} is missing`]);
     else if (entry) lines.push(`PASS runtime: ${manifest.runtime.command} ${manifest.runtime.args.join(" ")}`);
+  } else if (isObj(manifest?.runtime) && manifest.runtime.kind === "remote-mcp" && isUrl(manifest.runtime.url)) {
+    lines.push(`PASS runtime: remote-mcp ${manifest.runtime.url}`);
   }
   return { ok, lines };
 }

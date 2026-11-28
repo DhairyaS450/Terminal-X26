@@ -1,9 +1,9 @@
-// Verifies the built integration the way VoiceOS uses it: real MCP over
-// stdio to voiceos/integration/server.ts, launched with VoiceOS's own bun and
-// with the integration folder as the working directory.
+// Verifies the built MCP server the way VoiceOS uses it: real MCP over
+// Streamable HTTP to /mcp.
 //
-//   node voiceos/verify.mjs --mock-hub   a stand-in hub on port 4598; needs no browser
-//   node voiceos/verify.mjs              the real hub on SPOKEN_PARTS_PORT (default 4517);
+//   node voiceos/verify.mjs --mock-hub   the built server/mcp.bundle.mjs served here on port 4597,
+//                                        calling a stand-in hub on port 4598; needs no browser
+//   node voiceos/verify.mjs              the real hub's /mcp on SPOKEN_PARTS_PORT (default 4517);
 //                                        needs an open Spoken Parts tab, and replaces the part in it
 //   --verbose                            also print what each tool and hook returned
 //   --lenient-timing                     report hook times over budget as warnings, not failures
@@ -13,13 +13,13 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { build } from "esbuild";
 import { validateGlance, validateManifest, validatePreview } from "./validate.mjs";
 
-import { BUILD as HUB_BUILD, PROTOCOL as HUB_PROTOCOL } from "../server/hub.mjs";
+import { BUILD as HUB_BUILD, MCP_BUNDLE, PROTOCOL as HUB_PROTOCOL } from "../server/hub.mjs";
 import { bundleStamp, sourceHash } from "./stamp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +30,8 @@ const VERBOSE = process.argv.includes("--verbose");
 // For runs where the clock means nothing, such as a browser drawing in software on a busy machine.
 const LENIENT_TIMING = process.argv.includes("--lenient-timing");
 const MOCK_PORT = 4598;
+// Where the built MCP server is served in --mock-hub mode, calling the stand-in hub.
+const MCP_PORT = 4597;
 const PORT = MOCK ? MOCK_PORT : Number(process.env.SPOKEN_PARTS_PORT) || 4517;
 const TRANSCRIPT_BUDGET_MS = 500;
 const DICTATION_BUDGET_MS = 250;
@@ -269,31 +271,43 @@ function createMockHub(parser) {
 
 // ------------------------------------------------------------------ the server under test
 
-const VENDORED_BUN = process.platform === "win32" ? "C:\\Program Files\\VoiceOS\\resources\\bun-runtime\\bun.exe" : "/Applications/VoiceOS.app/Contents/Resources/bun-runtime/bun";
-
-function pickRuntime() {
-  const forced = process.env.VERIFY_RUNTIME;
-  const bun = process.env.VOICEOS_BUN || VENDORED_BUN;
-  if (forced !== "node" && existsSync(bun)) return { command: bun, args: ["server.ts"], label: `VoiceOS's own bun (${bun})`, real: true };
-  // Node 24 runs the bundled file directly: it is plain JavaScript in a .ts file.
-  return { command: process.execPath, args: ["server.ts"], label: `node ${process.version} (${forced === "node" ? "forced with VERIFY_RUNTIME=node" : `the VoiceOS bun was not found at ${bun}`}; this is NOT the real runtime)`, real: false };
+/** Serve the built MCP handler on MCP_PORT, calling the stand-in hub. Its log lines go to `logs`. */
+async function serveMcpHere(logs) {
+  const { createMcpHandler } = await import(pathToFileURL(MCP_BUNDLE).href);
+  const handler = createMcpHandler({
+    hubUrl: `http://127.0.0.1:${MOCK_PORT}`,
+    log: (line) => logs.push(line),
+    env: { SPOKEN_PARTS_TAB_WAIT_MS: "1200", FAST_COMMANDS: "true", SPOKEN_PARTS_TURN_LOG: process.env.SPOKEN_PARTS_TURN_LOG ?? "off" },
+  });
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        body = undefined;
+      }
+      handler(req, res, body).catch((err) => {
+        logs.push(`handler failed: ${err?.stack ?? err}`);
+        if (!res.headersSent) res.writeHead(500).end();
+      });
+    });
+  });
+  await new Promise((res, rej) => server.once("error", rej).listen(MCP_PORT, "127.0.0.1", res));
+  return server;
 }
 
-async function startServer(runtime, env = {}) {
-  const stderr = [];
-  const transport = new StdioClientTransport({
-    command: runtime.command,
-    args: runtime.args,
-    cwd: FOLDER,
-    // As VoiceOS launches a local server: the MCP SDK's reduced default environment (the transport adds it
-    // to what is given here), bun's JIT off, the preference as a variable. Nothing else of this shell leaks in.
-    env: { BUN_JSC_useJIT: "false", FAST_COMMANDS: "true", SPOKEN_PARTS_PORT: String(PORT), SPOKEN_PARTS_ROOT: ROOT, SPOKEN_PARTS_TURN_LOG: process.env.SPOKEN_PARTS_TURN_LOG ?? "off", ...env },
-    stderr: "pipe",
-  });
-  transport.stderr?.on("data", (chunk) => stderr.push(String(chunk)));
+/** An MCP client on /mcp. `prefs` go on the URL, as a client that sets preferences would send them. */
+async function startServer(base, prefs = {}) {
+  const url = new URL(base);
+  // A run against the real hub must not write into the person's command log.
+  url.searchParams.set("SPOKEN_PARTS_TURN_LOG", "off");
+  for (const [k, v] of Object.entries(prefs)) url.searchParams.set(k, v);
   const client = new Client({ name: "spoken-parts-verify", version: "1.0.0" });
-  await client.connect(transport);
-  return { client, stderr, close: () => client.close().catch(() => undefined) };
+  await client.connect(new StreamableHTTPClientTransport(url));
+  return { client, close: () => client.close().catch(() => undefined) };
 }
 
 /** Call a hook tool exactly as VoiceOS does and time the whole round trip. */
@@ -399,16 +413,16 @@ async function main() {
   // --- the folder
   const manifestFile = join(FOLDER, "voiceos.integration.json");
   const previewFile = join(FOLDER, "voiceos.integration.preview.json");
-  if (!existsSync(manifestFile) || !existsSync(join(FOLDER, "server.ts")) || !existsSync(previewFile)) {
-    fail("integration folder", `${FOLDER} is not built. Run "node voiceos/build.mjs" first.`);
+  if (!existsSync(manifestFile) || !existsSync(MCP_BUNDLE) || !existsSync(previewFile)) {
+    fail("build", `the MCP server or the integration folder is not built. Run "npm run build" first.`);
     return;
   }
-  const stamp = bundleStamp(join(FOLDER, "server.ts"));
+  const stamp = bundleStamp(MCP_BUNDLE);
   const current = stamp ? sourceHash(stamp.files) : null;
   check(
-    "the integration folder is built from the current sources",
+    "the MCP server is built from the current sources",
     !!stamp && stamp.hash === current,
-    stamp ? `server.ts was built from sources ${stamp.hash}, they are now ${current}. Run "node voiceos/build.mjs", then press Reload on the Spoken Parts page in VoiceOS.` : 'server.ts carries no source stamp. Run "node voiceos/build.mjs".',
+    stamp ? `server/mcp.bundle.mjs was built from sources ${stamp.hash}, they are now ${current}. Run "npm run build", then npm start.` : 'server/mcp.bundle.mjs carries no source stamp. Run "npm run build".',
     `source hash ${current}, ${stamp?.files.length} files`,
   );
   const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
@@ -419,11 +433,7 @@ async function main() {
   const pv = validatePreview(preview, manifest);
   check("preview fixture has safe args for every tool", pv.length === 0, pv.slice(0, 5).join("; "));
   const runtimeDecl = manifest.runtime ?? {};
-  check("manifest runtime is bun server.ts", runtimeDecl.kind === "local-mcp" && runtimeDecl.command === "bun" && JSON.stringify(runtimeDecl.args) === '["server.ts"]', short(runtimeDecl));
-
-  const runtime = pickRuntime();
-  if (runtime.real) pass("runtime", runtime.label);
-  else console.log(`WARN runtime: ${runtime.label}`);
+  check("manifest runtime is the hub's /mcp", runtimeDecl.kind === "remote-mcp" && runtimeDecl.url === "http://127.0.0.1:4517/mcp", short(runtimeDecl));
 
   // --- the hub
   let mock = null;
@@ -446,12 +456,16 @@ async function main() {
   }
 
   // --- handshake
+  const logs = [];
+  let mcpHere = null;
   let server;
   try {
-    server = await startServer(runtime, MOCK ? { SPOKEN_PARTS_TAB_WAIT_MS: "1200", SPOKEN_PARTS_HUB_WAIT_MS: "1200", FAST_COMMANDS: "true" } : {});
+    if (MOCK) mcpHere = await serveMcpHere(logs);
+    server = await startServer(MOCK ? `http://127.0.0.1:${MCP_PORT}/mcp` : `http://127.0.0.1:${PORT}/mcp`);
   } catch (err) {
     fail("MCP initialize handshake", `${err.message}`);
     mock?.server.close();
+    mcpHere?.close();
     return;
   }
   const { client } = server;
@@ -894,8 +908,8 @@ async function main() {
       check("with no tab the hooks send nothing", mock.requests.length === before, `${mock.requests.length - before} execs`);
       mock.tab = true;
 
-      // The Fast commands preference arrives as an environment variable.
-      const off = await startServer(runtime, { FAST_COMMANDS: "false" });
+      // The Fast commands preference, set on the URL the client was given.
+      const off = await startServer(`http://127.0.0.1:${MCP_PORT}/mcp`, { FAST_COMMANDS: "false" });
       try {
         before = mock.requests.length;
         marked = mock.marks.length;
@@ -918,33 +932,24 @@ async function main() {
       await timeHook(client, "transcript, hub not running", T, transcriptPayload(cadSentence), TRANSCRIPT_BUDGET_MS, "continue");
       await timeHook(client, "dictation, hub not running", D, dictationPayload(dictated), DICTATION_BUDGET_MS, "continue");
 
-      // Nothing running and nothing to start it from: the tool must say what to type, and where.
-      // (A folder that does not exist, so this check can never start a real hub or open a browser.)
-      const nowhere = join(ROOT, "tests", "out", "voiceos", "no-such-project");
-      const lost = await startServer(runtime, { SPOKEN_PARTS_ROOT: nowhere, SPOKEN_PARTS_HUB_WAIT_MS: "300", SPOKEN_PARTS_TAB_WAIT_MS: "300" });
-      try {
-        const r = readToolResult(await lost.client.callTool({ name: "create_part", arguments: { shape: "plate", length: 96, width: 64 } }, undefined, { timeout: 20000 }));
-        check("with nothing running and no way to start it, the tool says what to run and where", r.isError && (r.text ?? "").includes(`In ${nowhere} run: npm run build, then npm start`), `isError ${r.isError}, text ${short(r.text ?? "")}`, short(r.text ?? "", 150));
-      } finally {
-        await lost.close();
-      }
+      // Hub gone: a tool that may open the app says what to run instead of hanging.
+      const r = readToolResult(await client.callTool({ name: "create_part", arguments: { shape: "plate", length: 96, width: 64 } }, undefined, { timeout: 20000 }));
+      check("with the hub gone, making a part says what to run", r.isError && /npm start/.test(r.text ?? ""), `isError ${r.isError}, text ${short(r.text ?? "")}`, short(r.text ?? "", 150));
     } else {
       note("No-tab, hidden-tab, slow-app and hub-down cases need the stand-in hub: run with --mock-hub.");
     }
   } finally {
     await server.close();
+    await new Promise((res) => (mcpHere ? mcpHere.close(() => res()) : res()));
     if (mock?.server) {
       await new Promise((res) => {
         mock.server.close(() => res());
         mock.server.closeAllConnections();
       });
     }
-    if (failures) {
-      const tail = server.stderr.join("").trim().split(/\r?\n/).slice(-25);
-      if (tail.length && tail[0]) {
-        console.log("---- server stderr (last lines) ----");
-        for (const line of tail) console.log(line);
-      }
+    if (failures && logs.length) {
+      console.log("---- MCP server log (last lines) ----");
+      for (const line of logs.slice(-25)) console.log(line);
     }
   }
 }

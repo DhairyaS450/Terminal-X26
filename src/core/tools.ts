@@ -3,6 +3,7 @@
 // manifest VoiceOS reads, the MCP server that answers, and the tests can never
 // disagree. Pure TypeScript: no Node or browser APIs.
 
+import { DEFAULT_PORT } from "./protocol";
 import { wordsToDigits } from "./numbers";
 import { findKit, findMaterial, KITS, MATERIALS, METRIC } from "./standards";
 import type {
@@ -1443,6 +1444,8 @@ export const TURN_LOG_PREF = "SPOKEN_PARTS_TURN_LOG";
 export const PORT_ENV = "SPOKEN_PARTS_PORT";
 /** The one host the integration server ever calls: the hub on this computer. */
 export const HUB_HOST = "127.0.0.1";
+/** Where the hub serves the MCP server (voiceos/src/mcp.ts). Every MCP client connects here. */
+export const MCP_URL = `http://${HUB_HOST}:${DEFAULT_PORT}/mcp`;
 
 /**
  * Apps whose dictation the hook may hear. VoiceOS compares these, lower-cased,
@@ -1572,11 +1575,11 @@ export function buildManifest(opts: { version: string }): Record<string, unknown
     categories: ["Design", "Engineering", "Productivity"],
     supportedPlatforms: ["darwin", "win32"],
     publisher: { id: "spokenparts", name: "Spoken Parts" },
-    runtime: { kind: "local-mcp", command: "bun", args: ["server.ts"] },
+    // The hub serves the MCP server over HTTP; there is no process for VoiceOS to start.
+    runtime: { kind: "remote-mcp", url: MCP_URL },
     permissions: [
       { kind: "transcript", scope: "all" },
-      // VoiceOS 0.1.43 does not hold a local server to this list (it starts the process with no sandbox and
-      // only shows the hosts to the user), so the list is a statement, and it states exactly what the server calls.
+      // The only host the integration talks to: the hub on this computer.
       { kind: "network", domains: [HUB_HOST] },
     ],
     preferences: [

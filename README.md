@@ -10,7 +10,7 @@ later ("make that hole M5", "make it 10 longer"), and one word undoes it.
 ## How it fits together
 
 ```
-VoiceOS --stdio MCP--> voiceos/integration/server.ts --HTTP--> server/hub.mjs --WebSocket--> browser tab
+VoiceOS (or any MCP client) --HTTP POST /mcp--> server/hub.mjs --WebSocket--> browser tab
 ```
 
 - **The browser tab** owns everything: the 3D scene, what is under the cursor,
@@ -21,14 +21,17 @@ VoiceOS --stdio MCP--> voiceos/integration/server.ts --HTTP--> server/hub.mjs --
   (`src/app/exec.ts`).
 - **The hub** (`server/hub.mjs`) is a small local relay on
   `http://127.0.0.1:4517`. It serves the built app, keeps a WebSocket to each
-  open tab and gives the VoiceOS server an HTTP API (`/api/status`,
-  `/api/exec`, `/api/mark`, `/api/files`, `/api/open`, `/api/quit`). Exports
+  open tab, serves the MCP server at `/mcp`, and has its own HTTP API
+  (`/api/status`, `/api/exec`, `/api/mark`, `/api/files`, `/api/open`,
+  `/api/quit`) that the MCP server calls. Exports
   are saved to the `Spoken Parts` folder in your Documents (the one Explorer
   shows, OneDrive included); the hub prints the folder when it starts.
-- **The VoiceOS server** (`voiceos/src/server.ts`, bundled to
-  `voiceos/integration/server.ts`) is an MCP server that VoiceOS starts with
-  its own bun. It holds no CAD state. It answers tool calls, fast intents and
-  the transcript hook by sending commands to the hub.
+- **The MCP server** (`voiceos/src/mcp.ts`, bundled to
+  `server/mcp.bundle.mjs`) runs inside the hub and answers at
+  `http://127.0.0.1:4517/mcp` (Streamable HTTP, stateless, JSON answers). It
+  holds no CAD state. It answers tool calls, fast intents and the transcript
+  hook by sending commands to the tab through the hub. There is no stdio
+  server and no process for a client to start.
 - **The parser** (`src/core/parser.ts`) turns speech into commands with no
   model in the loop. The hook uses it, so a sentence runs the moment you stop
   talking.
@@ -41,19 +44,37 @@ npm run build
 npm start
 ```
 
-`npm run build` builds the web app into `dist/` and the VoiceOS folder into
-`voiceos/integration/`. `npm start` starts the hub and opens the app in your
-browser. If an older hub from a previous build is still running, `npm start`
-replaces it. If the app is already open, it does not open a second tab.
+`npm run build` builds the web app into `dist/`, the MCP server into
+`server/mcp.bundle.mjs` and the VoiceOS manifest into `voiceos/integration/`.
+`npm start` starts the hub, serves the MCP server at
+`http://127.0.0.1:4517/mcp` and opens the app in your browser. If an older hub
+from a previous build is still running, `npm start` replaces it (a rebuilt MCP
+server counts as a new build). If the app is already open, it does not open a
+second tab.
 
-## Install into VoiceOS
+## Connect an MCP client
 
-1. `npm run build` (once, and after every change).
-2. In VoiceOS: **Settings -> Agent Mode -> Integrations -> Install from folder**,
-   and pick `C:\Coding\spoken-parts\voiceos\integration`.
-3. After every rebuild, press **Reload** on the Spoken Parts page in VoiceOS.
-   `node voiceos/verify.mjs --mock-hub` fails when the folder is older than
-   its sources, and the VoiceOS log shows the build in the `ready:` line.
+Keep `npm start` running and the tab open, then point the client at
+`http://127.0.0.1:4517/mcp`:
+
+- **VoiceOS**: link it yourself, either **Install from folder** with
+  `voiceos/integration` (its manifest's runtime is `remote-mcp` at that URL,
+  with the hooks, fast intents and speech terms) or by adding the URL as an MCP
+  server.
+- **Claude Code**: `claude mcp add --transport http spoken-parts http://127.0.0.1:4517/mcp`
+- **MCP Inspector**: `npx @modelcontextprotocol/inspector`, transport
+  Streamable HTTP, the same URL.
+
+Preferences go on the URL: `?FAST_COMMANDS=false` sends every sentence
+through the agent instead of the hook, and `?SPOKEN_PARTS_TURN_LOG=off` stops
+the command log. The hub's environment variables of the same names set the
+defaults. `/mcp` takes POST only, from this computer; a web page may call it
+only from the hub's own origin.
+
+After every rebuild, run `npm start` again, then reload Spoken Parts in
+VoiceOS. `node voiceos/verify.mjs --mock-hub` fails when the MCP server is
+older than its sources, and the hub log shows its build in the `mcp ready:`
+line.
 
 ## Three ways to talk to it
 
@@ -160,15 +181,17 @@ Screenshots and exports land in `tests/out/e2e/`.
 
 ## Checking how well VoiceOS's model understands you
 
-The VoiceOS server keeps a command log at `.spoken-parts/voiceos-turns.jsonl`
+The MCP server keeps a command log at `.spoken-parts/voiceos-turns.jsonl`
 in your user folder. For each Agent Mode sentence Spoken Parts took part in, it
 records what was said, every tool call VoiceOS made for it (a fast intent or
 the agent) with the arguments exactly as the model sent them, and whether
 those match what the app's own parser makes of the same sentence. Sentences
-meant for other apps are never written. Turn it off with **Keep a command
-log** in the Spoken Parts settings in VoiceOS.
+meant for other apps are never written. Turn it off with
+`?SPOKEN_PARTS_TURN_LOG=off` on the MCP URL, or `SPOKEN_PARTS_TURN_LOG=off`
+in the hub's environment (a file path there moves it).
 
-To test the model rather than the parser, switch **Fast commands** off: then
+To test the model rather than the parser, switch Fast commands off
+(`?FAST_COMMANDS=false` on the URL VoiceOS uses): then
 no sentence is run by the hook, and every one goes through VoiceOS's model.
 
 ```
@@ -176,8 +199,7 @@ node voiceos/turns.mjs             # every call: said, model, SAME / DIFFERS / P
 node voiceos/turns.mjs --last 20
 ```
 
-Test runs (`verify`, `e2e`) write no log unless
-`SPOKEN_PARTS_TURN_LOG` names a file.
+Test runs (`verify`, `e2e`) write no log.
 
 ## Troubleshooting
 
@@ -185,8 +207,10 @@ Test runs (`verify`, `e2e`) write no log unless
   by 64", or run `npm start`.
 - **"An older Spoken Parts hub is still running."** Run `npm start`; it stops
   the old hub and starts the current one.
-- **Commands from VoiceOS do nothing, typed ones work.** Rebuild with
-  `npm run build`, press Reload in VoiceOS, and check that the tab has focus.
+- **Commands from VoiceOS do nothing, typed ones work.** Check that `npm start`
+  is running (the hub log shows `MCP server at .../mcp`), that VoiceOS points
+  at `http://127.0.0.1:4517/mcp`, and that the tab has focus. After a rebuild,
+  run `npm start` again and reload Spoken Parts in VoiceOS.
   With the tab only on screen, generic words ("undo", "top") are left alone on
   purpose.
 - **The notch says "Working on ...".** The app took longer than the hook may

@@ -20,7 +20,6 @@ let statusTimer = 0;
 let lastSent = 0;
 let lastBody = "";
 let started = false;
-let wasOnline = false;
 
 function tabId(): string {
   const key = "spoken-parts:tab";
@@ -136,8 +135,6 @@ function connect(): void {
     if (msg.t === "hello") {
       attempts = 0;
       useApp.setState({ hub: "online", exportDir: msg.exportDir ?? null });
-      if (!wasOnline) toast("VoiceOS linked", "ok");
-      wasOnline = true;
       sendStatusNow(true);
     } else if (msg.t === "mark") {
       markPointer(msg.speechMs, msg.at);
@@ -165,7 +162,6 @@ function connect(): void {
     socket = null;
     lastBody = "";
     if (useApp.getState().hub === "online") toast("Hub went offline. Typing still works.", "info");
-    wasOnline = false;
     useApp.setState({ hub: "offline" });
     scheduleRetry();
   };

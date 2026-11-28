@@ -5,3 +5,4 @@ exports
 .DS_Store
 tests/out
 .vitest
+server/mcp.bundle.mjs

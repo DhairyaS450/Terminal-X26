@@ -1,14 +1,23 @@
-// The Spoken Parts integration for VoiceOS: an MCP server over stdio.
+// The Spoken Parts MCP server, served over HTTP at /mcp by the hub.
 //
-//   VoiceOS --stdio MCP--> this file --HTTP--> server/hub.mjs --WebSocket--> browser tab
+//   MCP client (VoiceOS, Claude, Inspector) --HTTP POST /mcp--> server/hub.mjs (this handler)
+//                                            --HTTP /api/*--> the hub's own API --WebSocket--> browser tab
 //
-// It owns no CAD state. Every tool call becomes structured commands (or raw
-// words) for the browser tab, which owns the part, the pointer and the kernel.
-// stdout is the MCP channel, so all logging goes to stderr.
+// voiceos/build.mjs bundles this file into server/mcp.bundle.mjs; the hub
+// imports it and calls createMcpHandler. It owns no CAD state. Every tool call
+// becomes structured commands (or raw words) for the browser tab, which owns
+// the part, the pointer and the kernel.
+//
+// Add a tool in src/core/tools.ts (TOOLS) and plan it in planTool; this file
+// registers every entry of TOOLS. There is no stdio server: do not add one.
+//
+// Stateless Streamable HTTP: every POST gets its own McpServer and transport,
+// answered as plain JSON. What must outlive one request (the hook's turn, the
+// command log) lives in this module.
 
-import os from "node:os";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { parse } from "../../src/core/parser";
 import { PROTOCOL } from "../../src/core/protocol";
@@ -18,53 +27,54 @@ import type { HookApp, JsonProp, ToolDef, ToolPlan } from "../../src/core/tools"
 import type { Command, GlanceBlock } from "../../src/core/types";
 import { contextText, noteCard, resultCard, stateCard, stateData } from "./cards";
 import { clip } from "./glance";
-import { ensureTab, hasTab, howToStart, HubError, hubExec, hubMark, hubPort, hubStatus, hubUrl, NOT_OPEN, openStatus, staleHubMessage } from "./hub";
-import { rawToolCall, replyText, TurnLog, turnLogPath } from "./turnlog";
+import { configureHub, ensureTab, hasTab, howToStart, HubError, hubExec, hubMark, hubPort, hubStatus, hubUrl, NOT_OPEN, openStatus, staleHubMessage } from "./hub";
+import { rawToolCall, replyText, TURN_LOG_ENV, TurnLog, turnLogPath } from "./turnlog";
 
 // Set by voiceos/build.mjs; absent when the source is run unbundled.
 declare const __SPOKEN_PARTS_VERSION__: string | undefined;
 const VERSION = typeof __SPOKEN_PARTS_VERSION__ === "string" ? __SPOKEN_PARTS_VERSION__ : "0.0.0";
 declare const __SPOKEN_PARTS_BUILD__: string | undefined;
-/** The source hash of this bundle; printed at start so the VoiceOS log shows which build is running. */
-const BUILD = typeof __SPOKEN_PARTS_BUILD__ === "string" ? __SPOKEN_PARTS_BUILD__ : "unbundled";
+/** The source hash of this bundle; logged when the handler is created, so the hub log shows which build is running. */
+export const BUILD = typeof __SPOKEN_PARTS_BUILD__ === "string" ? __SPOKEN_PARTS_BUILD__ : "unbundled";
 
-function log(line: string): void {
-  console.error(`[spoken-parts] ${line}`);
-}
+let log = (line: string): void => {
+  console.error(`[mcp] ${line}`);
+};
 
 const ms = (since: number) => Math.round(performance.now() - since);
 const sleep = (t: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, t)));
 
+type Env = Record<string, string | undefined>;
+
 /**
- * This process does a few milliseconds of work per call, but a hook answer
- * that misses VoiceOS's 250 ms deadline is thrown away. Measured on a busy
- * machine, bun at normal priority was left waiting for hundreds of
- * milliseconds on a local request that takes one; one step above normal
- * brought the worst case back under 30 ms. Where the system refuses (raising
- * priority needs rights on macOS), nothing changes.
+ * The two preferences, for one request. Each comes from the URL the client
+ * was given (/mcp?FAST_COMMANDS=false), else the hub's environment, else on.
+ * The URL may only switch the log on or off; a file for it comes from the
+ * environment alone.
  */
-function raisePriority(): string {
-  try {
-    os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL);
-    return "above normal";
-  } catch {
-    return "normal";
-  }
+interface Prefs {
+  fastCommands: boolean;
+  turnLog: TurnLog;
 }
-const PRIORITY = raisePriority();
 
-/** What VoiceOS's model sent for each sentence, next to what the parser makes of it; see turnlog.ts. */
-const turnLog = new TurnLog(turnLogPath(), Date.now, (message) => log(`turn log not written: ${message}`));
+const OFF = /^\s*(?:false|0|off|no)\s*$/i;
+const turnLogs = new Map<string, TurnLog>();
 
-// The arguments of each tools/call as they came over the wire, by request id, before the SDK reads
-// them. Filled by the transport wrapper at the bottom of this file, emptied by the tool that runs.
-const rawArgs = new Map<string | number, unknown>();
-const CAD_TOOLS = new Set(TOOLS.map((t) => t.name));
+function turnLogFor(path: string | null): TurnLog {
+  const key = path ?? "";
+  let found = turnLogs.get(key);
+  if (!found) {
+    found = new TurnLog(path, Date.now, (message) => log(`command log not written: ${message}`));
+    turnLogs.set(key, found);
+  }
+  return found;
+}
 
-function takeRawArgs(id: string | number): unknown {
-  const args = rawArgs.get(id);
-  rawArgs.delete(id);
-  return args;
+function readPrefs(query: URLSearchParams, env: Env): Prefs {
+  const fast = query.get(FAST_COMMANDS_PREF) ?? env[FAST_COMMANDS_PREF];
+  const fromUrl = query.get(TURN_LOG_ENV);
+  const path = fromUrl !== null && OFF.test(fromUrl) ? null : turnLogPath(fromUrl !== null ? {} : env);
+  return { fastCommands: fast === undefined || !OFF.test(fast), turnLog: turnLogFor(path) };
 }
 
 // ------------------------------------------------------------------ tool results
@@ -321,12 +331,6 @@ interface HookResult {
   reason?: string;
 }
 
-/** Off only when the user switched the Fast commands preference off. */
-function fastCommandsOn(): boolean {
-  const v = process.env[FAST_COMMANDS_PREF];
-  return v === undefined || !/^\s*(?:false|0|off|no)\s*$/i.test(v);
-}
-
 // VoiceOS gives a transcript hook 500 ms and a dictation hook 250 ms, shared
 // with every other subscribed app and including the MCP round trip. These
 // leave room for both.
@@ -378,14 +382,14 @@ function hookApp(value: unknown): HookApp | null {
 
 const appLabel = (app: HookApp | null) => app?.name?.trim() || app?.bundleId?.trim() || "an unnamed app";
 
-async function onTranscript(payloadJson: unknown): Promise<HookResult> {
+async function onTranscript(payloadJson: unknown, prefs: Prefs): Promise<HookResult> {
   const t0 = performance.now();
   const payload = readPayload(payloadJson);
   const transcript = typeof payload.transcript === "string" ? payload.transcript.trim() : "";
   // A new transcript is a new turn: whatever the hook ran for the last one is no longer a duplicate.
   hookTurn = null;
   turnFront = transcript ? { at: Date.now(), front: hookApp(payload.frontmostApp), namesApp: /\bspoken ?parts?\b/i.test(transcript) } : null;
-  turnLog.startTurn(transcript, hookApp(payload.frontmostApp), fastCommandsOn());
+  prefs.turnLog.startTurn(transcript, hookApp(payload.frontmostApp), prefs.fastCommands);
   if (!transcript) return {};
 
   // Before anything else, and whoever ends up running the sentence: the person has just stopped
@@ -394,7 +398,7 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
   // because with the switch off every command arrives late, through the agent.
   const speechMs = typeof payload.audioDurationMs === "number" && payload.audioDurationMs > 0 ? payload.audioDurationMs : undefined;
   hubMark(speechMs);
-  if (!fastCommandsOn()) return {};
+  if (!prefs.fastCommands) return {};
 
   const parsed = parse(transcript);
   let status: HubStatus;
@@ -460,9 +464,9 @@ async function onTranscript(payloadJson: unknown): Promise<HookResult> {
   return { decision: "handled", responseText, view: { blocks: resultCard(results, raced.res.state, collectFiles(results)) }, reason: `cad command: ${kinds}` };
 }
 
-async function onDictation(payloadJson: unknown): Promise<HookResult> {
+async function onDictation(payloadJson: unknown, prefs: Prefs): Promise<HookResult> {
   const t0 = performance.now();
-  if (!fastCommandsOn()) return {};
+  if (!prefs.fastCommands) return {};
   const payload = readPayload(payloadJson);
   // The polished text is what would be pasted; the raw transcript is the fallback when polishing bent a command out of shape.
   const candidates = [payload.text, payload.rawTranscript].filter((v): v is string => typeof v === "string" && v.trim() !== "");
@@ -510,70 +514,90 @@ async function hookAnswer(name: string, run: () => Promise<HookResult>): Promise
   return { content: [{ type: "text", text: JSON.stringify(result) }] };
 }
 
-// ------------------------------------------------------------------ start
+// ------------------------------------------------------------------ the server
 
-const server = new McpServer(
-  { name: "spoken-parts", version: VERSION },
-  {
-    instructions:
-      'Spoken Parts is a voice CAD app for plates and brackets, open in the user\'s browser. The user points with the mouse and speaks: "this", "here" and "these" mean what they point at or selected, which every tool accepts as "pointer". All lengths are millimetres.',
-  },
-);
-
-for (const tool of TOOLS) {
-  server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: zodShape(tool) }, async (args: Record<string, unknown>, extra: { requestId: string | number }) => {
-    const t0 = performance.now();
-    const raw = takeRawArgs(extra.requestId);
-    const result = await runTool(tool, args);
-    turnLog.toolCall({ tool: tool.name, rawArgs: raw, args, ok: !result.isError, reply: replyText(result), ms: ms(t0) });
-    return result;
-  });
-}
-
+const INSTRUCTIONS =
+  'Spoken Parts is a voice CAD app for plates and brackets, open in the user\'s browser. The user points with the mouse and speaks: "this", "here" and "these" mean what they point at or selected, which every tool accepts as "pointer". All lengths are millimetres.';
 const hookInput = { payload_json: z.string().describe("The hook payload from VoiceOS, as a JSON string.") };
-server.registerTool(
-  HOOK_TOOLS.transcript,
-  { title: "Transcript hook", description: "Called by VoiceOS with what the user said in Agent Mode, before the agent runs. Not for the agent to call.", inputSchema: hookInput },
-  async ({ payload_json }: { payload_json: string }) => {
-    let decision = "continue";
-    let reason: string | undefined;
-    const answer = await hookAnswer(HOOK_TOOLS.transcript, async () => {
-      const result = await onTranscript(payload_json);
-      decision = result.decision ?? "continue";
-      reason = result.reason;
+// Built once: the same schemas serve every request.
+const shapes = new Map(TOOLS.map((tool) => [tool.name, zodShape(tool)]));
+
+/** One MCP server for one request. `raw` holds each tools/call's arguments as sent, by request id, for the command log. */
+function buildServer(prefs: Prefs, raw: Map<string | number, unknown>): McpServer {
+  const server = new McpServer({ name: "spoken-parts", version: VERSION }, { instructions: INSTRUCTIONS });
+
+  for (const tool of TOOLS) {
+    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: shapes.get(tool.name)! }, async (args: Record<string, unknown>, extra: { requestId: string | number }) => {
+      const t0 = performance.now();
+      const result = await runTool(tool, args);
+      prefs.turnLog.toolCall({ tool: tool.name, rawArgs: raw.get(extra.requestId), args, ok: !result.isError, reply: replyText(result), ms: ms(t0) });
       return result;
     });
-    turnLog.hookOutcome(decision, reason);
-    return answer;
-  },
-);
-server.registerTool(
-  HOOK_TOOLS.dictation,
-  { title: "Dictation hook", description: "Called by VoiceOS with dictated text just before it is pasted into a browser. Not for the agent to call.", inputSchema: hookInput },
-  ({ payload_json }: { payload_json: string }) => hookAnswer(HOOK_TOOLS.dictation, () => onDictation(payload_json)),
-);
-
-// VoiceOS closing the pipe is the signal to leave; do not linger as an orphan.
-process.stdin.on("end", () => process.exit(0));
-process.stdin.on("close", () => process.exit(0));
-
-const transport = new StdioServerTransport();
-await server.connect(transport);
-// Keep each CAD tool call's arguments as sent, for the turn log: the handler only sees them after zod.
-const deliver = transport.onmessage;
-transport.onmessage = (message) => {
-  const call = turnLog.file ? rawToolCall(message) : null;
-  if (call && CAD_TOOLS.has(call.name)) {
-    if (rawArgs.size > 100) rawArgs.clear();
-    rawArgs.set(call.id, call.args);
   }
-  deliver?.(message);
-};
-log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCommandsOn() ? "on" : "off"}, priority ${PRIORITY}, turn log ${turnLog.file ?? "off"}`);
 
-// Warm the parser and the hub connection so the first hook call is as fast as the rest.
-parse("fillet these 2 mil");
-void hubStatus(500).then(
-  (s) => log(`hub is up, ${s.tabs} tab${s.tabs === 1 ? "" : "s"} connected`),
-  () => log("hub is not running yet; it starts with the first command"),
-);
+  server.registerTool(
+    HOOK_TOOLS.transcript,
+    { title: "Transcript hook", description: "Called by VoiceOS with what the user said in Agent Mode, before the agent runs. Not for the agent to call.", inputSchema: hookInput },
+    async ({ payload_json }: { payload_json: string }) => {
+      let decision = "continue";
+      let reason: string | undefined;
+      const answer = await hookAnswer(HOOK_TOOLS.transcript, async () => {
+        const result = await onTranscript(payload_json, prefs);
+        decision = result.decision ?? "continue";
+        reason = result.reason;
+        return result;
+      });
+      prefs.turnLog.hookOutcome(decision, reason);
+      return answer;
+    },
+  );
+  server.registerTool(
+    HOOK_TOOLS.dictation,
+    { title: "Dictation hook", description: "Called by VoiceOS with dictated text just before it is pasted into a browser. Not for the agent to call.", inputSchema: hookInput },
+    ({ payload_json }: { payload_json: string }) => hookAnswer(HOOK_TOOLS.dictation, () => onDictation(payload_json, prefs)),
+  );
+  return server;
+}
+
+/** The arguments of every tools/call in a request body (one message or a batch), by request id. */
+function rawCalls(body: unknown): Map<string | number, unknown> {
+  const out = new Map<string | number, unknown>();
+  for (const message of Array.isArray(body) ? body : [body]) {
+    const call = rawToolCall(message);
+    if (call) out.set(call.id, call.args);
+  }
+  return out;
+}
+
+export interface McpHandlerOptions {
+  /** The hub whose /api this handler calls: the hub that serves it, or a stand-in. */
+  hubUrl: string;
+  log?: (line: string) => void;
+  /** Where preferences and waits are read from when the URL does not set them. Default process.env. */
+  env?: Env;
+}
+
+/** Answer one HTTP request to /mcp. `body` is the parsed JSON of a POST. */
+export type McpHandler = (req: IncomingMessage, res: ServerResponse, body: unknown) => Promise<void>;
+
+export function createMcpHandler(opts: McpHandlerOptions): McpHandler {
+  const env = opts.env ?? process.env;
+  if (opts.log) log = opts.log;
+  configureHub({ url: opts.hubUrl, env });
+  const defaults = readPrefs(new URLSearchParams(), env);
+  log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${defaults.fastCommands ? "on" : "off"}, command log ${defaults.turnLog.file ?? "off"}`);
+  // Warm the parser so the first hook call is as fast as the rest.
+  parse("fillet these 2 mil");
+
+  return async (req, res, body) => {
+    const query = new URL(req.url ?? "/", "http://hub.local").searchParams;
+    const server = buildServer(readPrefs(query, env), rawCalls(body));
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
+  };
+}

@@ -1,8 +1,7 @@
 // The whole product, end to end, with nothing mocked:
 //
-//   MCP client --stdio--> voiceos/integration/server.ts (VoiceOS's own bun)
-//              --HTTP--> node server/hub.mjs --port 4631 (serving the built dist/)
-//              --WebSocket--> the real app in headless Chrome at 1440x900
+//   MCP client --HTTP POST /mcp--> node server/hub.mjs --port 4631 (serving the built
+//              dist/ and server/mcp.bundle.mjs) --WebSocket--> the real app in headless Chrome at 1440x900
 //
 // The demo script runs twice: once through the transcript hook (VoiceOS Agent
 // Mode with Fast commands on: the hook runs the sentence), once through the
@@ -12,7 +11,7 @@
 // Every assertion reads real geometry from window.spokenParts.session, the
 // JSON and glance blocks that come back, or the files written to disk.
 //
-//   npm run build          (dist/ and voiceos/integration must be current)
+//   npm run build          (dist/ and server/mcp.bundle.mjs must be current)
 //   npm run e2e            (or: node tests/e2e/full.e2e.mjs)
 //
 // Screenshots and exports land in tests/out/e2e/. Exit code 0 when all passed.
@@ -23,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } fr
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright-core";
 import { validateGlance } from "../../voiceos/validate.mjs";
 
@@ -34,9 +33,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 const OUT = join(ROOT, "tests", "out", "e2e");
 const EXPORTS = join(OUT, "exports");
-const FOLDER = join(ROOT, "voiceos", "integration");
+const MCP_BUNDLE = join(ROOT, "server", "mcp.bundle.mjs");
 const PORT = 4631;
-const BUN = process.env.VOICEOS_BUN || "C:\\Program Files\\VoiceOS\\resources\\bun-runtime\\bun.exe";
 const CHROME = { name: "Google Chrome" };
 const CODE = { name: "Code" };
 
@@ -107,19 +105,13 @@ function startHub() {
   return { child, log };
 }
 
-async function startServer(env = {}) {
-  const stderr = [];
-  const transport = new StdioClientTransport({
-    command: BUN,
-    args: ["server.ts"],
-    cwd: FOLDER,
-    env: { ...process.env, SPOKEN_PARTS_PORT: String(PORT), SPOKEN_PARTS_ROOT: ROOT, SPOKEN_PARTS_NO_OPEN: "1", ...env },
-    stderr: "pipe",
-  });
-  transport.stderr?.on("data", (c) => stderr.push(String(c)));
+/** An MCP client on the hub's /mcp. `prefs` go on the URL, as a client that sets preferences sends them. */
+async function startServer(prefs = {}) {
+  const url = new URL(`http://127.0.0.1:${PORT}/mcp`);
+  for (const [k, v] of Object.entries(prefs)) url.searchParams.set(k, v);
   const client = new Client({ name: "spoken-parts-full-e2e", version: "1.0.0" });
-  await client.connect(transport);
-  return { client, stderr };
+  await client.connect(new StreamableHTTPClientTransport(url));
+  return { client };
 }
 
 const readTool = (result) => {
@@ -505,8 +497,7 @@ async function main() {
   mkdirSync(EXPORTS, { recursive: true });
   for (const f of readdirSync(OUT)) if (f.endsWith(".png")) rmSync(join(OUT, f), { force: true });
   if (!check("dist/ is built", existsSync(join(ROOT, "dist", "index.html")), 'run "npm run build" first')) return;
-  if (!check("the VoiceOS integration is built", existsSync(join(FOLDER, "server.ts")), 'run "npm run build" first')) return;
-  if (!check("VoiceOS's bun is installed", existsSync(BUN), BUN)) return;
+  if (!check("the MCP server is built", existsSync(MCP_BUNDLE), 'run "npm run build" first')) return;
   if (!check(`port ${PORT} is free`, !listenerPid(PORT), `pid ${listenerPid(PORT)} is listening on ${PORT}`)) return;
 
   const hub = startHub();
@@ -786,29 +777,33 @@ async function main() {
     await waitFor(5000, async () => (listenerPid(PORT) ? null : true));
     if (failures) {
       console.log("---- hub log (last lines) ----");
-      for (const line of hub.log.join("").trim().split(/\r?\n/).slice(-20)) console.log(line);
-      for (const s of servers) {
-        console.log("---- server stderr (last lines) ----");
-        for (const line of s.stderr.join("").trim().split(/\r?\n/).slice(-15)) console.log(line);
-      }
+      for (const line of hub.log.join("").trim().split(/\r?\n/).slice(-30)) console.log(line);
     }
   }
 
-  // ---- D3: with no app open, a generic tool call opens nothing and says so.
+  // ---- D3: with no app open (the hub up, no tab), a generic tool call opens nothing and says so.
   if (listenerPid(PORT)) return void check("the hub stopped", false, `pid ${listenerPid(PORT)} still on ${PORT}`);
+  const bare = startHub();
+  if (!check("a hub with no tab starts on 4631", !!(await waitFor(15000, async () => ((await hubStatus()).ok ? true : null))), short(bare.log.join(""), 600))) {
+    bare.child.kill();
+    return;
+  }
+  const opened = () => /\bopen http/.test(bare.log.join(""));
   const lone = await startServer();
   try {
     const t0 = performance.now();
     const r = await tool(lone, "set_view", { view: "top" });
     await sleep(1500);
-    check("D3: with no app open, set_view starts nothing and says Spoken Parts is not open", r.isError && /not open/i.test(r.text ?? "") && !listenerPid(PORT), short(r.text), `${(performance.now() - t0).toFixed(0)} ms: "${short(r.text, 120)}"`);
+    check("D3: with no app open, set_view opens nothing and says Spoken Parts is not open", r.isError && /not open/i.test(r.text ?? "") && !opened(), short(r.text), `${(performance.now() - t0).toFixed(0)} ms: "${short(r.text, 120)}"`);
     const u = await tool(lone, "history", { action: "undo" });
     await sleep(800);
-    check("D3: with no app open, undo starts nothing either", u.isError && /not open/i.test(u.text ?? "") && !listenerPid(PORT), short(u.text));
+    check("D3: with no app open, undo opens nothing either", u.isError && /not open/i.test(u.text ?? "") && !opened(), short(u.text));
     const hk = await hook(lone, "Undo.");
-    check("D3: with no app open, the hook returns {}", hk.text === "{}" && !listenerPid(PORT), short(hk.text));
+    check("D3: with no app open, the hook returns {}", hk.text === "{}" && !opened(), short(hk.text));
   } finally {
     await lone.client.close().catch(() => undefined);
+    bare.child.kill();
+    await waitFor(5000, async () => (listenerPid(PORT) ? null : true));
     const stray = listenerPid(PORT);
     if (stray) {
       check("nothing was left listening on 4631", false, `pid ${stray}`);

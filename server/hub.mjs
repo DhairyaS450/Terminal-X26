@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// The Spoken Parts hub: a small local relay between the VoiceOS integration
-// (HTTP) and the browser tab that owns the part (WebSocket).
+// The Spoken Parts hub: a small local relay between MCP clients (VoiceOS,
+// Claude, ...) and the browser tab that owns the part (WebSocket).
 //
-//   VoiceOS --stdio MCP--> voiceos/integration/server.ts --HTTP--> this file --WebSocket--> browser tab
+//   MCP client --HTTP POST /mcp--> this file (server/mcp.bundle.mjs, built from voiceos/src/mcp.ts)
+//              --/api/*--> this file --WebSocket--> browser tab
 //
 // The wire format is defined in src/core/protocol.ts. This file is plain Node
 // ESM with no build step so `node server/hub.mjs` (or `bun server/hub.mjs`)
@@ -14,7 +15,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 
 export const DEFAULT_PORT = 4517;
@@ -25,6 +26,8 @@ export const PROTOCOL = 3;
 
 const HOST = "127.0.0.1";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** The MCP server, bundled by voiceos/build.mjs from voiceos/src/mcp.ts. */
+export const MCP_BUNDLE = path.join(HERE, "mcp.bundle.mjs");
 const PROJECT = path.resolve(HERE, "..");
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
@@ -105,10 +108,15 @@ function readVersion() {
   return "0.0.0";
 }
 
-/** A short hash of this file, so a hub left running from an older build can be told apart. */
+/**
+ * A short hash of this file and the MCP bundle it serves, so a hub left
+ * running from an older build (of either) can be told apart and replaced.
+ */
 export const BUILD = (() => {
   try {
-    return createHash("sha1").update(fs.readFileSync(fileURLToPath(import.meta.url))).digest("hex").slice(0, 12);
+    const hash = createHash("sha1").update(fs.readFileSync(fileURLToPath(import.meta.url)));
+    if (fs.existsSync(MCP_BUNDLE)) hash.update(fs.readFileSync(MCP_BUNDLE));
+    return hash.digest("hex").slice(0, 12);
   } catch {
     return "unknown";
   }
@@ -1195,6 +1203,79 @@ export function startHub(options = {}) {
     );
   }
 
+  // ---------------------------------------------------------------- mcp
+
+  let mcpHandler = null;
+  let mcpLoading = null;
+
+  /** The MCP handler, imported on first use. Null when the bundle was never built. */
+  function loadMcp() {
+    if (mcpHandler) return Promise.resolve(mcpHandler);
+    const file = options.mcpBundle ?? MCP_BUNDLE;
+    if (!fs.existsSync(file)) return Promise.resolve(null);
+    mcpLoading ??= import(pathToFileURL(file).href)
+      .then((mod) => {
+        mcpHandler = mod.createMcpHandler({ hubUrl: `http://${HOST}:${boundPort}`, log: (line) => log(`mcp ${line}`), env: options.env ?? process.env });
+        return mcpHandler;
+      })
+      .finally(() => {
+        mcpLoading = null;
+      });
+    return mcpLoading;
+  }
+
+  /**
+   * MCP clients are programs, not web pages, so they send no Origin. A page
+   * may only call /mcp from this hub's own origin: another site, or another
+   * page on this computer, must not drive the part.
+   */
+  function mcpRequest(req) {
+    if (!localRequest(req)) return false;
+    const origin = req.headers.origin;
+    return origin === undefined || origin.toLowerCase() === `http://${String(req.headers.host ?? "").toLowerCase()}`;
+  }
+
+  const rpcError = (res, status, code, message, extra = {}) => sendJson(res, status, { jsonrpc: "2.0", error: { code, message }, id: null }, extra);
+
+  async function handleMcp(req, res) {
+    if (!mcpRequest(req)) {
+      await refuse(req, res, 403, { jsonrpc: "2.0", error: { code: -32000, message: "MCP calls to the hub must come from this computer." }, id: null });
+      return;
+    }
+    // Stateless and answered as JSON: no SSE stream to open (GET) and no session to end (DELETE).
+    if (req.method !== "POST") {
+      await refuse(req, res, 405, { jsonrpc: "2.0", error: { code: -32000, message: "Use POST for /mcp." }, id: null }, { Allow: "POST" });
+      return;
+    }
+    const read = await readBody(req, maxJsonBytes);
+    if (!read.ok) {
+      if (read.reason === "aborted") return;
+      if (read.hangUp) hangUpAfter(req, res);
+      rpcError(res, 413, -32600, "The request is too large.");
+      return;
+    }
+    let body;
+    try {
+      body = JSON.parse(read.body.toString("utf8"));
+    } catch {
+      rpcError(res, 400, -32700, "The request body is not JSON.");
+      return;
+    }
+    let handler;
+    try {
+      handler = await loadMcp();
+    } catch (err) {
+      log(`mcp could not be loaded: ${err?.stack ?? err}`);
+      rpcError(res, 500, -32603, "The Spoken Parts MCP server could not be loaded. Run npm run build, then npm start.");
+      return;
+    }
+    if (!handler) {
+      rpcError(res, 503, -32603, "The Spoken Parts MCP server is not built. Run npm run build, then npm start.");
+      return;
+    }
+    await handler(req, res, body);
+  }
+
   // ---------------------------------------------------------------- server
 
   async function route(req, res) {
@@ -1207,6 +1288,8 @@ export function startHub(options = {}) {
     }
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       await handleApi(req, res, url);
+    } else if (url.pathname === "/mcp") {
+      await handleMcp(req, res);
     } else if (url.pathname === "/ws") {
       await refuse(req, res, 426, "This path speaks WebSocket.\n", { Upgrade: "websocket" });
     } else {
@@ -1311,6 +1394,11 @@ export function startHub(options = {}) {
       }
 
       log(`listening on http://${HOST}:${port}${dev ? " (dev, app at " + DEV_URL + ")" : ""}, exports go to ${exportDir}`);
+      // Load the MCP server now, so the first hook call is as fast as the rest.
+      loadMcp().then(
+        (handler) => log(handler ? `MCP server at http://${HOST}:${port}/mcp` : `no MCP server: ${options.mcpBundle ?? MCP_BUNDLE} is missing. Run npm run build.`),
+        (err) => log(`MCP server could not be loaded: ${err?.stack ?? err}`),
+      );
       resolve({ port, url: appUrl, exportDir, close });
     });
   });

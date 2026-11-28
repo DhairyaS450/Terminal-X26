@@ -1,16 +1,25 @@
-// The only way this server reaches the web app: plain HTTP to the local hub,
-// which relays to the browser tab over its WebSocket.
+// The only way the MCP handler reaches the web app: plain HTTP to the hub's
+// own API, which relays to the browser tab over its WebSocket. The handler
+// runs inside the hub (server/hub.mjs serves it at /mcp), so these are
+// loopback calls to the same process; verify.mjs points them at a stand-in.
 
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { DEFAULT_PORT, HUB_HEADER, PROTOCOL } from "../../src/core/protocol";
 import type { ExecRequest, ExecResponse, HubStatus } from "../../src/core/protocol";
 import { HUB_HOST } from "../../src/core/tools";
 
-// Set by voiceos/build.mjs; absent when the source is run unbundled.
-declare const __SPOKEN_PARTS_ROOT__: string | undefined;
+type Env = Record<string, string | undefined>;
+let base: { url: string; port: number } | null = null;
+let env: Env = process.env;
+
+/** Point every call at the hub that serves this handler, and read waits from `vars`. */
+export function configureHub(opts: { url?: string; env?: Env }): void {
+  if (opts.env) env = opts.env;
+  if (opts.url) {
+    const u = new URL(opts.url);
+    base = { url: u.origin, port: Number(u.port) || DEFAULT_PORT };
+  }
+}
 
 export type HubFailure = "down" | "timeout" | "http" | "bad_json";
 
@@ -25,24 +34,18 @@ export class HubError extends Error {
 }
 
 export function hubPort(): number {
-  const p = Number(process.env.SPOKEN_PARTS_PORT);
+  if (base) return base.port;
+  const p = Number(env.SPOKEN_PARTS_PORT);
   return Number.isInteger(p) && p > 0 && p < 65536 ? p : DEFAULT_PORT;
 }
 
 export function hubUrl(): string {
-  return `http://${HUB_HOST}:${hubPort()}`;
+  return base?.url ?? `http://${HUB_HOST}:${hubPort()}`;
 }
 
-export function projectRoot(): string {
-  const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
-  if (fromEnv) return fromEnv;
-  return typeof __SPOKEN_PARTS_ROOT__ === "string" ? __SPOKEN_PARTS_ROOT__ : "";
-}
-
-/** What to type to get the app running, with the folder to type it in. `root` is the hub's own word for it when it is up. */
+/** What to type to get the app running, with the folder to type it in. `root` is the hub's own word for it. */
 export function howToStart(root?: string): string {
-  const folder = root?.trim() || projectRoot();
-  return `In ${folder || "the Spoken Parts folder"} run: npm run build, then npm start`;
+  return `In ${root?.trim() || "the Spoken Parts project folder"} run: npm run build, then npm start`;
 }
 
 // A retry needs at least this long to be worth starting.
@@ -125,34 +128,8 @@ export const hasTab = (s: HubStatus | null | undefined): s is HubStatus & { acti
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function waitMs(envName: string, fallback: number): number {
-  const v = Number(process.env[envName]);
+  const v = Number(env[envName]);
   return Number.isFinite(v) && v >= 0 ? v : fallback;
-}
-
-/** Start the hub as its own process, so it outlives this server and the VoiceOS turn. */
-async function startHub(log: (line: string) => void): Promise<void> {
-  const root = projectRoot();
-  const script = root ? join(root, "server", "hub.mjs") : "";
-  if (!script || !existsSync(script)) {
-    throw new Error(`Spoken Parts is not running, and its project was not found at "${root || "(unknown folder)"}". ${howToStart()}.`);
-  }
-  const launch = (command: string) =>
-    new Promise<boolean>((resolve) => {
-      try {
-        const child = spawn(command, [script, "--open"], { cwd: root, detached: true, windowsHide: true, stdio: "ignore" });
-        child.once("error", () => resolve(false));
-        child.once("spawn", () => {
-          child.unref();
-          resolve(true);
-        });
-      } catch {
-        resolve(false);
-      }
-    });
-  // `node` may not be on the PATH VoiceOS gives its child processes; the runtime running this file can run the hub too.
-  if (await launch("node")) return void log("started the hub with node");
-  if (await launch(process.execPath)) return void log(`started the hub with ${process.execPath}`);
-  throw new Error(`Spoken Parts is not running and could not be started from here. ${howToStart()}.`);
 }
 
 async function waitFor(ms: number, test: () => Promise<HubStatus | null>): Promise<HubStatus | null> {
@@ -165,7 +142,7 @@ async function waitFor(ms: number, test: () => Promise<HubStatus | null>): Promi
   }
 }
 
-/** The status, or null when nothing usable answers on the port. A hub that answers but refuses is an error to report, not a reason to start another one. */
+/** The status, or null when nothing usable answers on the port. A hub that answers but refuses is an error to report. */
 const statusOrNull = () =>
   hubStatus(1500).catch((err: unknown) => {
     if (err instanceof HubError && err.kind === "http") throw err;
@@ -204,22 +181,16 @@ export async function openStatus(): Promise<(HubStatus & { active: NonNullable<H
 }
 
 /**
- * Make sure the hub is up and a browser tab is listening, starting either
- * when needed. Returns the status with a live tab or throws an Error whose
- * message tells the user what to do. Only for requests that may open the
- * app: making a part, or "open Spoken Parts".
+ * Make sure a browser tab is listening, asking the hub to open one when
+ * needed. Returns the status with a live tab or throws an Error whose message
+ * tells the user what to do. Only for requests that may open the app: making
+ * a part, or "open Spoken Parts".
  */
 export async function ensureTab(log: (line: string) => void): Promise<HubStatus> {
   const tabWait = waitMs("SPOKEN_PARTS_TAB_WAIT_MS", 12000);
   let status = await statusOrNull();
-  if (!status) {
-    await startHub(log);
-    status = await waitFor(waitMs("SPOKEN_PARTS_HUB_WAIT_MS", 8000), statusOrNull);
-    if (!status) throw new Error(`Spoken Parts did not start on port ${hubPort()}. ${howToStart()}.`);
-    if (needsBuild(status)) throw new Error(`The Spoken Parts web app has not been built yet. ${howToStart(status.root)}.`);
-    // `--open` makes the hub open the browser itself; give the tab time to load the kernel and connect.
-    if (!hasTab(status)) status = (await waitFor(tabWait, statusWithTab)) ?? status;
-  } else if (!hasTab(status)) {
+  if (!status) throw new Error(`The Spoken Parts hub is not answering on port ${hubPort()}. ${howToStart()}.`);
+  if (!hasTab(status)) {
     if (needsBuild(status)) throw new Error(`The Spoken Parts web app has not been built yet. ${howToStart(status.root)}.`);
     // A tab that is connected but has not reported yet is on its way; asking for another would open a second one.
     if (status.tabs === 0) {

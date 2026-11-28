@@ -1,14 +1,16 @@
-// Builds the installable VoiceOS integration folder, voiceos/integration:
+// Builds the MCP server and the VoiceOS integration folder:
 //
-//   server.ts                          one self-contained file, bundled from voiceos/src/server.ts
-//   voiceos.integration.json           the manifest, written from src/core/tools.ts
-//   voiceos.integration.preview.json   safe sample arguments for every tool
-//   icon.png                           rendered from voiceos/src/icon.svg
-//   README.md
+//   server/mcp.bundle.mjs              the MCP server, bundled from voiceos/src/mcp.ts; the hub
+//                                      imports it and serves it at /mcp
+//   voiceos/integration/
+//     voiceos.integration.json         the manifest (runtime: remote-mcp at the hub's /mcp), from src/core/tools.ts
+//     voiceos.integration.preview.json safe sample arguments for every tool
+//     icon.png                         rendered from voiceos/src/icon.svg
+//     README.md
 //
 //   node voiceos/build.mjs [--icon]    (--icon redraws the icon even when it is up to date)
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -18,8 +20,11 @@ import { validateFolder } from "./validate.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 const OUT = join(HERE, "integration");
+export const MCP_BUNDLE = join(ROOT, "server", "mcp.bundle.mjs");
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 mkdirSync(OUT, { recursive: true });
+// The stdio server this folder used to hold; VoiceOS now reaches the hub's /mcp.
+rmSync(join(OUT, "server.ts"), { force: true });
 
 /** Import a TypeScript module of this project by bundling it in memory. */
 async function importTs(file) {
@@ -28,15 +33,17 @@ async function importTs(file) {
   return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 }
 
-// ---------------------------------------------------------------- server bundle
+// ---------------------------------------------------------------- the MCP server
 
 const serverOptions = {
-  entryPoints: [join(HERE, "src", "server.ts")],
+  entryPoints: [join(HERE, "src", "mcp.ts")],
   bundle: true,
   platform: "node",
   format: "esm",
   target: "es2022",
   legalComments: "none",
+  // The hub runs from this project, so the SDK and zod come from its node_modules.
+  packages: "external",
 };
 // Which project files end up in the bundle: a dry run tells, so the stamp covers exactly those.
 const dry = await build({ ...serverOptions, write: false, metafile: true, logLevel: "silent" });
@@ -47,23 +54,17 @@ const sourceFiles = Object.keys(dry.metafile.inputs)
 const stamp = sourceHash(sourceFiles);
 const banner = [
   "// GENERATED FILE: do not edit.",
-  // voiceos/verify.mjs compares these with the sources, so a folder older than its code is caught.
+  // voiceos/verify.mjs compares these with the sources, so a bundle older than its code is caught.
   `// source-hash: ${stamp}`,
   `// source-files: ${sourceFiles.join(";")}`,
-  '// Built by voiceos/build.mjs from voiceos/src/server.ts. Change the source, then run "node voiceos/build.mjs".',
-  "// Plain JavaScript with every dependency inlined, in a .ts file because that is what VoiceOS runs: bun server.ts",
-  // Some inlined dependencies are CommonJS and reach for require() at run time.
-  'import { createRequire as __spokenPartsCreateRequire } from "node:module";',
-  "const require = __spokenPartsCreateRequire(import.meta.url);",
+  '// Built by voiceos/build.mjs from voiceos/src/mcp.ts. Change the source, then run "npm run build".',
 ].join("\n");
 
 const bundle = await build({
   ...serverOptions,
-  outfile: join(OUT, "server.ts"),
+  outfile: MCP_BUNDLE,
   banner: { js: banner },
   define: {
-    // The server starts the hub from this checkout when it is not running.
-    __SPOKEN_PARTS_ROOT__: JSON.stringify(ROOT),
     __SPOKEN_PARTS_VERSION__: JSON.stringify(pkg.version),
     __SPOKEN_PARTS_BUILD__: JSON.stringify(stamp),
   },
@@ -71,7 +72,7 @@ const bundle = await build({
   metafile: true,
 });
 const serverBytes = Object.values(bundle.metafile.outputs)[0].bytes;
-console.log(`server.ts                          ${(serverBytes / 1024).toFixed(0)} KB, source hash ${stamp}`);
+console.log(`server/mcp.bundle.mjs              ${(serverBytes / 1024).toFixed(0)} KB, source hash ${stamp}`);
 
 // ---------------------------------------------------------------- manifest and fixtures
 
@@ -124,24 +125,26 @@ voice CAD app for plates and brackets: you point with the mouse and say what
 you want.
 
 It is generated. Do not edit these files; change \`voiceos/src\` or
-\`src/core/tools.ts\` in the Spoken Parts project and run \`npm run build:voiceos\`.
+\`src/core/tools.ts\` in the Spoken Parts project and run \`npm run build\`.
 
-## Install
+## The MCP server
 
-1. In the Spoken Parts project run \`npm install\`, then \`npm run build\`.
-2. In VoiceOS open Settings, Agent Mode, Integrations, and choose **Install from folder**.
-3. Pick this folder: \`${OUT}\`
+The Spoken Parts hub serves the MCP server over HTTP at
+\`${tools.MCP_URL}\` (Streamable HTTP, stateless). There is no process to
+start: run \`npm start\` in the project and keep the browser tab open. The
+manifest's runtime is \`remote-mcp\` at that URL.
 
-VoiceOS runs \`bun server.ts\` here. The server talks to the Spoken Parts hub on
-this computer (port 4517, or the ${tools.PORT_ENV} environment variable). Only
-making a part ("start a plate 96 by 64") or "open Spoken Parts" starts the hub
-and opens the browser tab; any other request while the app is closed answers
-"Spoken Parts is not open" and opens nothing.
+Any MCP client can use the same URL. Preferences can be set on it:
+\`?FAST_COMMANDS=false\` sends every sentence through the agent, and
+\`?SPOKEN_PARTS_TURN_LOG=off\` stops the command log.
 
-## Reload after a change
+## Link it to VoiceOS
 
-Run \`npm run build:voiceos\`, then press **Reload** on the Spoken Parts page in
-VoiceOS. It reads the manifest again and restarts the server.
+1. In the Spoken Parts project run \`npm install\`, \`npm run build\`, then \`npm start\`.
+2. In VoiceOS, add the integration: **Install from folder** with this folder,
+   or add \`${tools.MCP_URL}\` as an MCP server by hand.
+3. After a rebuild, run \`npm start\` again (it replaces the older hub), then
+   press **Reload** on the Spoken Parts page in VoiceOS.
 
 ## What to say
 
@@ -174,13 +177,8 @@ Generic words such as "undo", "top", "never mind" or "how big is it" need the
 tab to have focus, because they could be meant for anything.
 
 Then the command runs at once, with no wait for the agent, and a dictated
-command is not pasted. Everything else goes on untouched. The server talks only
-to the Spoken Parts hub on this computer (${tools.HUB_HOST}); nothing leaves it.
-
-On Windows, VoiceOS (checked on 0.1.43) does not pass dictation to integrations:
-it names the front app by process name only, and dictation hooks are matched by
-bundle id. Dictate into the Spoken Parts command bar instead; the app runs what
-is pasted there. Agent Mode works the same on both systems.
+command is not pasted. Everything else goes on untouched. The MCP server is the
+hub on this computer (${tools.HUB_HOST}); nothing leaves it.
 
 Turn it off with the **Fast commands** switch in the integration's settings, or
 with the Transcript access toggle on its page.
@@ -190,18 +188,16 @@ with the Transcript access toggle on its page.
 From the Spoken Parts project:
 
 - \`node voiceos/validate.mjs\` checks the manifest against the VoiceOS rules.
-- \`node voiceos/verify.mjs --mock-hub\` talks real MCP to \`server.ts\` with a stand-in hub.
-- \`node voiceos/verify.mjs\` does the same against the running app. It needs an open
-  tab and it replaces the part in it, so save your work first.
-- \`npm run e2e\` runs the whole product with nothing faked: the real hub on a spare
-  port, the app in headless Chrome, driven through this server, pointer included.
+- \`node voiceos/verify.mjs --mock-hub\` talks real MCP over HTTP to the built server with a stand-in hub.
+- \`node voiceos/verify.mjs\` does the same against the running hub's /mcp. It needs an
+  open tab and it replaces the part in it, so save your work first.
+- \`npm run e2e\` runs the whole product with nothing faked.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
 | \`voiceos.integration.json\` | The manifest: ${manifest.tools.length} tools, ${manifest.intents.length} fast intents, hooks, speech vocabulary. |
-| \`server.ts\` | The MCP server, one bundled file. |
 | \`voiceos.integration.preview.json\` | Safe sample arguments for every tool. |
 | \`icon.png\` | The app icon. |
 `;
