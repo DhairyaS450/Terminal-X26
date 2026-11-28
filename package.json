@@ -11,10 +11,9 @@
     "build:voiceos": "node voiceos/build.mjs",
     "start": "node server/hub.mjs --open",
     "hub": "node server/hub.mjs",
-    "test": "vitest run",
+    "test": "node tests/e2e/full.e2e.mjs",
     "verify": "node voiceos/verify.mjs",
     "e2e": "node tests/e2e/full.e2e.mjs",
-    "sim": "node tests/sim/voiceos-sim.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -39,7 +38,6 @@
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.0"
   }
 }

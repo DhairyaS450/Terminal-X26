@@ -287,7 +287,7 @@ async function startServer(runtime, env = {}) {
     cwd: FOLDER,
     // As VoiceOS launches a local server: the MCP SDK's reduced default environment (the transport adds it
     // to what is given here), bun's JIT off, the preference as a variable. Nothing else of this shell leaks in.
-    env: { BUN_JSC_useJIT: "false", FAST_COMMANDS: "true", SPOKEN_PARTS_PORT: String(PORT), SPOKEN_PARTS_ROOT: ROOT, ...env },
+    env: { BUN_JSC_useJIT: "false", FAST_COMMANDS: "true", SPOKEN_PARTS_PORT: String(PORT), SPOKEN_PARTS_ROOT: ROOT, SPOKEN_PARTS_TURN_LOG: process.env.SPOKEN_PARTS_TURN_LOG ?? "off", ...env },
     stderr: "pipe",
   });
   transport.stderr?.on("data", (chunk) => stderr.push(String(chunk)));

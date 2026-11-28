@@ -1,6 +1,5 @@
-// Things to say. Every phrase here is checked against the parser by
-// tests/shell.e2e.mjs, so the cheat sheet can never teach a sentence that
-// does not work.
+// Things to say: the cheat sheet in the app. Keep every phrase one the
+// parser understands.
 
 export interface PhraseGroup {
   title: string;

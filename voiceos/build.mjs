@@ -193,9 +193,8 @@ From the Spoken Parts project:
 - \`node voiceos/verify.mjs --mock-hub\` talks real MCP to \`server.ts\` with a stand-in hub.
 - \`node voiceos/verify.mjs\` does the same against the running app. It needs an open
   tab and it replaces the part in it, so save your work first.
-- \`node voiceos/e2e.mjs\` runs the whole chain with nothing faked: it builds the app,
-  starts the real hub on a spare port, opens the app in headless Chrome and drives
-  it through this server, pointer included.
+- \`npm run e2e\` runs the whole product with nothing faked: the real hub on a spare
+  port, the app in headless Chrome, driven through this server, pointer included.
 
 ## Files
 
