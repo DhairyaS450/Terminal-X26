@@ -1364,6 +1364,7 @@ kbd {
 
 .command-heard {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -2473,7 +2474,7 @@ kbd {
 
 /* The process switch, verdict and demo button share the bar, so the quieter
    things give way first: the part's facts and the help label, then the
-   timing, then the demo button and the hub pill's words. */
+   timing, then the demo button. */
 @media (max-width: 1679px) {
   .latency {
     display: none;
@@ -2504,11 +2505,6 @@ kbd {
   /* The demo is still one click away on the empty stage, and on Alt+0. */
   .demo-button {
     display: none;
-  }
-  .link-pill {
-    font-size: 0;
-    gap: 0;
-    padding: 0 13px;
   }
 }
 
@@ -2552,13 +2548,12 @@ kbd {
 /* ------------------------------------------------- repaired words, suggestions */
 
 /* What the app took the words to mean, when it had to repair them. Quiet, never an error. */
+/* Its own line under the chips, so it is never cut short by them. */
 .heard-as {
-  flex: 0 1 auto;
+  order: 1;
+  flex: 1 0 100%;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 12px/1.2 var(--mono);
+  font: 12px/1.35 var(--mono);
   color: var(--dock-muted);
   animation: chip-in 220ms var(--ease) both;
 }
@@ -2757,62 +2752,6 @@ kbd {
   color: var(--ink);
 }
 
-.design-pill {
-  margin-left: auto;
-  padding: 5px 8px;
-  border: 2px solid var(--ink);
-  font: 700 10.5px/1 var(--display);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink);
-  background: var(--paper);
-}
-
-.design-pill[data-state="ok"] {
-  background: var(--good);
-  border-color: var(--good);
-  color: #fff;
-}
-
-.design-pill[data-state="warn"] {
-  background: var(--accent);
-}
-
-.design-pill[data-state="bad"] {
-  background: var(--bad);
-  border-color: var(--bad);
-  color: #fff;
-  animation: issue-in 420ms var(--ease) both;
-}
-
-.design-process {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin: 0 8px 10px;
-  border: 2px solid var(--ink);
-  background: var(--paper);
-}
-
-.design-process button {
-  height: 32px;
-  font: 600 11.5px/1 var(--display);
-  color: var(--ink);
-  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
-}
-
-.design-process button + button {
-  border-left: 2px solid var(--ink);
-}
-
-.design-process button:hover {
-  background: var(--accent);
-}
-
-.design-process button[data-on="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-
 .design-issues {
   list-style: none;
   margin: 0;
@@ -2879,53 +2818,27 @@ kbd {
   color: var(--faint);
 }
 
-.issue-fix,
-.design-fix-all,
 .design-import {
+  display: block;
+  width: calc(100% - 16px);
+  height: 36px;
+  margin: 12px 8px 0;
   border: 2px solid var(--ink);
-  background: var(--accent);
+  background: var(--paper);
   color: var(--ink);
   font: 700 11.5px/1 var(--display);
   cursor: pointer;
   transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease), background var(--fast) var(--ease);
 }
 
-.issue-fix {
-  padding: 6px 10px;
-}
-
-.issue-fix:hover,
-.design-fix-all:hover,
 .design-import:hover {
   transform: translate(-2px, -2px);
   box-shadow: var(--lift);
 }
 
-.issue-fix:active,
-.design-fix-all:active,
 .design-import:active {
   transform: none;
   box-shadow: none;
-}
-
-.design-fix-all {
-  display: block;
-  width: calc(100% - 16px);
-  margin: 10px 8px 0;
-  height: 36px;
-}
-
-.design-hint {
-  padding: 8px 8px 0;
-  font-size: 11.5px;
-}
-
-.design-import {
-  display: block;
-  width: calc(100% - 16px);
-  margin: 12px 8px 0;
-  height: 36px;
-  background: var(--paper);
 }
 
 .design-empty .design-import {
@@ -3053,45 +2966,6 @@ kbd {
 .process-switch button[data-active="true"] {
   background: var(--ink);
   color: var(--paper);
-}
-
-.lint-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 12px 0 11px;
-  border: 2px solid var(--line-2);
-  font: 700 12.5px/1 var(--display);
-  color: var(--muted);
-  flex: none;
-  transition: color var(--slow) var(--ease), background var(--slow) var(--ease), border-color var(--slow) var(--ease);
-}
-
-.lint-pill i {
-  width: 10px;
-  height: 10px;
-  background: var(--faint);
-}
-
-.lint-pill[data-state="bad"] {
-  color: #fff;
-  background: var(--bad);
-  border-color: var(--bad);
-}
-
-.lint-pill[data-state="bad"] i {
-  background: #fff;
-}
-
-.lint-pill[data-state="ok"] {
-  color: #fff;
-  background: var(--good);
-  border-color: var(--good);
-}
-
-.lint-pill[data-state="ok"] i {
-  background: #fff;
 }
 
 .demo-button {

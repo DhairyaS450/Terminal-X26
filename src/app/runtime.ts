@@ -20,11 +20,6 @@ export function getViewport(): ViewportApi | null {
   return viewport;
 }
 
-/** The latest hover, kept outside React because it changes every frame. */
-export function getHover(): HoverInfo | null {
-  return lastHover;
-}
-
 /** What the mouse is on right now, in words, for the hub and the AI. */
 export function pointerSummary(): PointerSummary | null {
   const hover = lastHover;

@@ -45,11 +45,11 @@ export function AiSummary() {
           ? "Off"
           : config.ready
             ? `${preset?.name ?? "Custom"} · ${config.model}`
-            : "Not set up. Free wording needs a model.";
+            : "Not set up";
   return (
     <div className="field field-row">
       <div className="field-head">
-        <span>AI for free wording</span>
+        <span>AI fallback</span>
         <small data-testid="ai-summary">{line}</small>
       </div>
       <button type="button" className="text-button" data-testid="ai-open" onClick={() => useApp.setState({ aiOpen: true, settingsOpen: false })}>
@@ -139,7 +139,7 @@ export function AiSettings() {
     setWorking("save");
     const saved = await save();
     setWorking("");
-    if (saved) setStatus(saved.ready ? { tone: "ok", text: "Saved. Sentences the parser cannot read now go to this model." } : { tone: "info", text: "Saved, but not ready yet: it needs a base URL, a model and a key." });
+    if (saved) setStatus(saved.ready ? { tone: "ok", text: "Saved. AI is on." } : { tone: "info", text: "Saved. Needs URL, model and key." });
   };
 
   const onLoadModels = async () => {
@@ -157,7 +157,7 @@ export function AiSettings() {
       return;
     }
     setModels(list.models);
-    setStatus({ tone: "info", text: list.models.length ? `${list.models.length} models. Pick one from the Model field.` : "The endpoint listed no models. Type the model name." });
+    setStatus({ tone: "info", text: list.models.length ? `${list.models.length} models loaded.` : "No models listed. Type a name." });
   };
 
   const onTest = async () => {
@@ -169,7 +169,7 @@ export function AiSettings() {
     }
     if (!saved.ready) {
       setWorking("");
-      setStatus({ tone: "bad", text: "Not ready: fill in the base URL, the model and the key first." });
+      setStatus({ tone: "bad", text: "Needs URL, model and key." });
       return;
     }
     const t0 = performance.now();
@@ -177,7 +177,7 @@ export function AiSettings() {
     const s = ((performance.now() - t0) / 1000).toFixed(1);
     setWorking("");
     if (!reply.ok) setStatus({ tone: "bad", text: reply.message });
-    else if (reply.calls.some((c) => c.name === "create_part")) setStatus({ tone: "ok", text: `Works. Asked "${TEST_SENTENCE}", it called create_part in ${s} s.` });
+    else if (reply.calls.some((c) => c.name === "create_part")) setStatus({ tone: "ok", text: `Works (${s} s).` });
     else if (reply.calls.length) setStatus({ tone: "info", text: `It answered in ${s} s, but called ${reply.calls.map((c) => c.name).join(", ")} instead of create_part.` });
     else
       setStatus({
@@ -186,10 +186,11 @@ export function AiSettings() {
       });
   };
 
+  // A server that takes no key says so in the field's placeholder.
   const keyHint = noKey
-    ? "This local server takes no key."
+    ? ""
     : config?.keyFrom === "saved"
-      ? "A key is saved. Leave empty to keep it."
+      ? "Key saved. Leave empty to keep."
       : config?.keyFrom
         ? `Using the key from ${config.keyFrom.replace(/^env /, "the environment variable ")}.`
         : p?.keyEnv.length
@@ -201,8 +202,8 @@ export function AiSettings() {
       <div className="ai-dialog" role="dialog" aria-modal="true" aria-label="AI settings" ref={dialog} data-testid="ai-settings">
         <header className="ai-head">
           <div>
-            <h2>AI for free wording</h2>
-            <p>The fast parser runs first. What it cannot read goes to this model, which picks the right tool. Any OpenAI-compatible endpoint works.</p>
+            <h2>AI fallback</h2>
+            <p>For sentences the parser can't read. Any OpenAI-compatible endpoint.</p>
           </div>
           <button type="button" className="icon-button" aria-label="Close" onClick={close}>
             <Icon name="close" />
@@ -212,7 +213,7 @@ export function AiSettings() {
         <div className="field field-row">
           <div className="field-head">
             <span>Use the AI</span>
-            <small>{config?.disabledByEnv ? "Turned off by SPOKEN_PARTS_AI=off." : "Off: only the parser reads what you say."}</small>
+            <small>{config?.disabledByEnv ? "Turned off by SPOKEN_PARTS_AI=off." : "Off = parser only."}</small>
           </div>
           <button
             type="button"
@@ -251,7 +252,7 @@ export function AiSettings() {
             onChange={(e) => setBaseUrl(e.target.value)}
             data-testid="ai-base-url"
           />
-          <small>chat/completions and models are called under it.</small>
+          <small>e.g. https://host/v1</small>
         </label>
 
         <label className="ai-field">
@@ -333,7 +334,7 @@ export function AiSettings() {
               </button>
             ))}
           </div>
-          <small>Native tools for most models. JSON prompt for small or local models that cannot call tools.</small>
+          <small>Use JSON if the model can't call tools.</small>
         </div>
 
         {status && (

@@ -4,6 +4,7 @@
 // step whose numbers can be changed afterwards. Pure text in, features out.
 
 import { mm } from "./describe";
+import { plural, roundTo as round } from "./numbers";
 import { METRIC } from "./standards";
 import type { Anchor, FaceRef, Feature, HoleFit } from "./types";
 
@@ -28,8 +29,6 @@ export class ImportError extends Error {}
 const TOL = 0.05;
 const near = (a: number, b: number, tol = TOL) => Math.abs(a - b) <= tol;
 const dist = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const round = (v: number, step = 0.01) => Number((Math.round(v / step) * step).toFixed(6));
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // ------------------------------------------------------------------ DXF
 

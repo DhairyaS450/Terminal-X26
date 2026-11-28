@@ -15,7 +15,7 @@ import type { ViewportApi } from "./viewport-api";
 const STORAGE_KEY = "spoken-parts:v1";
 /** Where an unreadable saved part is set aside instead of being thrown away. */
 const BACKUP_KEY = "spoken-parts:v1:unreadable";
-const FRESH_START = "The saved part could not be read, so this is a fresh start. A copy was kept.";
+const FRESH_START = "Couldn't read the saved part. Started fresh; a copy was kept.";
 let setAsideNow = false;
 
 let booted = false;
@@ -188,7 +188,7 @@ async function restore(): Promise<void> {
         if (!describable()) throw new Error("unreadable");
         if (saved.cut) {
           setAside(saved.raw);
-          note = "Some of the saved steps could not be read, so the part starts from the ones that could.";
+          note = "Some saved steps couldn't be read and were skipped.";
         }
       } catch (e) {
         console.error("restore:", e);
@@ -259,9 +259,9 @@ export function boot(): void {
   kernel.ready.then(
     () => useApp.setState({ kernel: "ready" }),
     (e: unknown) => {
-      const message = e instanceof Error ? e.message : "The geometry kernel could not start.";
-      useApp.setState({ kernel: "failed", kernelError: message });
-      toast("The geometry kernel could not start. Reload the page.", "bad");
+      console.error("kernel:", e);
+      useApp.setState({ kernel: "failed" });
+      toast("The 3D engine failed to start. Reload the page.", "bad");
     },
   );
   void restore();

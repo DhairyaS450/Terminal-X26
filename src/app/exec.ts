@@ -39,7 +39,7 @@ export interface ExecOutcome {
   state: PartSummary;
 }
 
-const NOT_A_COMMAND = "I did not catch a CAD command in that. Say help to see what you can say.";
+const NOT_A_COMMAND = "Didn't catch a command. Say help.";
 /** Only the VoiceOS agent can hand a file on to a channel or a person. */
 const CAN_SEND: ReadonlySet<string> = new Set(["agent"]);
 const HELP = /^(?:help|help me|what can i say|what do i say|what can you do|show (?:me )?what i can say|(?:show|open) (?:the )?(?:help|list|cheat sheet|commands))$/;
@@ -392,7 +392,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
     }
     if (HELP.test(plain)) {
       useApp.setState({ cheatOpen: true, settingsOpen: false });
-      return shellAnswer("help", "help", "Here is what you can say. Say hide the list to close it.");
+      return shellAnswer("help", "help", "Say hide the list to close it.");
     }
     if (HIDE_HELP.test(plain)) {
       useApp.setState({ cheatOpen: false });
@@ -473,7 +473,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
       for (const e of r.effects ?? []) applyEffect(e);
       if (r.ok && r.type === "look") {
         const image = await lookPicture(!!r.effects?.length);
-        results[i] = { ...r, data: { ...r.data, image }, ...(image ? {} : { say: "The view could not be captured: the Spoken Parts tab has no size. Bring it to the front and try again." }) };
+        results[i] = { ...r, data: { ...r.data, image }, ...(image ? {} : { say: "Couldn't capture the view. Bring the Spoken Parts tab to the front." }) };
       }
       if (r.ok && r.changed && cmd && usesPointer(cmd) && hover) onViewport((vp) => vp.flashAt(hover.point, flashLabel(cmd)));
       let files: WireFile[] | undefined;
@@ -501,7 +501,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
           image = shot.image;
           if (shot.file) files = [shot.file];
           results[i] = { ...r, say: shot.file ? `Picture saved to ${folderOf(shot.file.path)}.` : r.say };
-        } else results[i] = { ...r, ok: false, say: "I could not take a picture of the view. Bring the Spoken Parts tab to the front and say it again." };
+        } else results[i] = { ...r, ok: false, say: "Couldn't capture the view. Bring the Spoken Parts tab to the front." };
       }
       // A lint's card is for the VoiceOS notch; in the app the linter HUD already shows it, so it is not shown twice.
       if (results[i].card?.length && !HUD_TYPES.has(results[i].type)) card = results[i].card;
@@ -549,7 +549,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
   return { results: wire, state: safeSummary() };
 }
 
-const NOTHING_CHANGED = "That did not work, and nothing was changed. Say it again, or say undo.";
+const NOTHING_CHANGED = "That didn't work. Nothing changed.";
 const BARE_STOP = /^(?:stop|stop it|stop there|done|time)$/;
 
 /** Round trips longer than this are not shown in the top bar. */

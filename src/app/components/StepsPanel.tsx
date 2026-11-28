@@ -11,7 +11,6 @@ import { runInCommandBar } from "./CommandBar";
 import { DesignPanel } from "./DesignPanel";
 import type { IconName } from "../icons";
 import { Icon, isIconName } from "../icons";
-import { FIRST_SENTENCE } from "../phrases";
 import type { StepView } from "../store";
 import { useApp } from "../store";
 
@@ -126,7 +125,7 @@ function NumberField({ text, label, onApply }: { text: string; label: string; on
       <button
         type="button"
         className="num"
-        title={`Change the ${label}`}
+        title={label}
         aria-label={`${label} ${text}, click to change`}
         onClick={() => {
           setDraft(text);
@@ -263,7 +262,7 @@ function StepRow({ step, isNew, isBase, queued }: { step: StepView; isNew: boole
         <span className="step-detail">
           <LiveText step={step} text={step.detail} rules={DETAIL_RULES[step.kind]} />
         </span>
-        {!step.ok && <span className="step-error">{step.error ?? "This step could not be built."}</span>}
+        {!step.ok && <span className="step-error">{step.error ?? "Failed to build."}</span>}
       </span>
       {!isBase && (
         <button
@@ -375,7 +374,7 @@ function PartsStrip() {
                 data-testid="part-tab"
                 data-open={open}
                 aria-current={open ? "true" : undefined}
-                title={open ? `Part ${i + 1}, ${item.name}, is open` : `Open part ${i + 1}, ${item.name}`}
+                title={open ? "Open" : `Open part ${i + 1}`}
                 onClick={() => {
                   if (!open) act({ type: "part", op: "open", n: i + 1 });
                 }}
@@ -422,23 +421,12 @@ export function StepsPanel() {
             <span className="steps-foot-icon" aria-hidden="true">
               <Icon name="pointer" size={14} />
             </span>
-            <span>
-              Click any number to change it. Or point and say <b>make this hole M5</b>.
-            </span>
+            <span>Click a number to edit it.</span>
           </p>
         </>
       ) : (
         <div className="steps-empty">
-          {restoring ? (
-            <p>Bringing back your last part.</p>
-          ) : (
-            <>
-              <p>Everything you say becomes a step here, in plain words.</p>
-              <p>Start with one sentence:</p>
-              <blockquote>{FIRST_SENTENCE}</blockquote>
-              <p className="faint">Click any number in a step to change it later.</p>
-            </>
-          )}
+          <p>{restoring ? "Restoring…" : "Steps appear here."}</p>
         </div>
       )}
       <DesignPanel />

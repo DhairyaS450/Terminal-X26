@@ -133,7 +133,7 @@ export function ResultCard() {
       data-pinned={pinned}
       data-testid="result-card"
       aria-label="Result"
-      title={pinned ? "Pinned" : "Click to keep this open"}
+      title={pinned ? "Pinned" : "Click to pin"}
       onClick={() => {
         if (!pinned) pinCard(true);
       }}

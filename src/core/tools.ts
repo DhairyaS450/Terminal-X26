@@ -14,7 +14,6 @@ import type {
   EdgeTarget,
   ExportFormat,
   OnIds,
-  FaceTarget,
   FeatureKind,
   FeatureTarget,
   HoleFit,
@@ -1450,16 +1449,6 @@ export function describeRequest(commands: readonly Command[]): string {
   return `Working on ${text || "that"}. Watch the Spoken Parts tab.`;
 }
 
-/**
- * The structured commands a tool call stands for. Empty for the two tools
- * that carry no commands (`run_cad_command` sends text, `get_part_state`
- * only reads); use `planTool` to tell those apart.
- */
-export function toolToCommands(name: string, args: unknown): Command[] {
-  const plan = planTool(name, args);
-  return plan.kind === "commands" ? plan.commands : [];
-}
-
 // ------------------------------------------------------------------ fast intents
 
 const numSlot = (...examples: string[]): IntentSlot => ({ type: "number", required: true, examples });
@@ -1785,33 +1774,6 @@ export const INTENTS: IntentDef[] = [
     response: { en: "Opening Spoken Parts." },
   },
 ];
-
-/**
- * The tool arguments a fast intent produces once its slots are filled. Slot
- * values arrive as text; number slots become numbers, as VoiceOS does before
- * it checks them against the tool schema.
- */
-export function intentArgs(intent: IntentDef, slotValues: Record<string, string | number> = {}): ToolArgs {
-  const args: ToolArgs = { ...intent.fixedArgs };
-  for (const [key, slot] of Object.entries(intent.slots ?? {})) {
-    const v = slotValues[key];
-    if (v === undefined) {
-      if (slot.required) fail(`Intent ${intent.name} needs a value for {${key}}.`);
-      continue;
-    }
-    if (slot.type === "number") {
-      const n = Number(v);
-      if (!Number.isFinite(n)) fail(`Intent ${intent.name}: {${key}} must be a number, got "${v}".`);
-      args[key] = n;
-    } else args[key] = String(v);
-  }
-  return args;
-}
-
-/** Fill the single-brace placeholders of an utterance or response template. */
-export function fillTemplate(template: string, values: Record<string, string | number | boolean>): string {
-  return template.replace(/\{([^{}]+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
-}
 
 // ------------------------------------------------------------------ speech vocabulary
 

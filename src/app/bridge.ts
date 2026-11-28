@@ -87,7 +87,7 @@ function reportAttention(): void {
 function failure(e: unknown): ExecOutcome {
   console.error("exec:", e);
   return {
-    results: [{ ok: false, type: "unknown", say: "That did not work, and nothing was changed. Say it again, or say undo.", changed: false }],
+    results: [{ ok: false, type: "unknown", say: "That didn't work. Nothing changed.", changed: false }],
     state: safeSummary(),
   };
 }
@@ -120,7 +120,7 @@ function connect(): void {
     }
     if (msg.t === "hello") {
       attempts = 0;
-      useApp.setState({ hub: "online", exportDir: msg.exportDir ?? null });
+      useApp.setState({ hub: "online" });
       sendStatusNow(true);
     } else if (msg.t === "mark") {
       markPointer(msg.speechMs, msg.at);

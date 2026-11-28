@@ -88,7 +88,7 @@ export type AiOutcome =
   | { ok: true; commands: Command[]; said: string }
   | { ok: false; say: string };
 
-const NOTHING = "I could not work out a CAD command from that. Say help to see what you can say.";
+const NOTHING = "Didn't catch a command. Say help.";
 
 /** Turn the model's tool calls into Commands. Any call the app refuses stops the whole request. */
 export function commandsFromAi(reply: Extract<AiReply, { ok: true }>): AiOutcome {

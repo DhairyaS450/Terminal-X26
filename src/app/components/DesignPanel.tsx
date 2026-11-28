@@ -2,6 +2,7 @@
 // here, and dragging one rebuilds the part as it moves (and re-lints it: the
 // hardware linter over the viewport turns red or green as the slider goes).
 
+import { realIssues } from "../../core/dfm";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { importDrawing } from "../../core/import2d";
@@ -80,11 +81,11 @@ function ParamRow({ p }: { p: ParamView }) {
 
 async function importFile(file: File): Promise<void> {
   try {
-    if (file.size > 4 * 1024 * 1024) throw new Error("That file is over 4 MB. Export just the outline and holes.");
+    if (file.size > 4 * 1024 * 1024) throw new Error("Over 4 MB. Export just the outline and holes.");
     const found = importDrawing(await file.text(), file.name);
     act({ type: "adopt", features: found.features, name: file.name, note: found.say });
   } catch (e) {
-    toast(e instanceof Error && e.message ? e.message : "That file could not be read as a drawing.", "bad");
+    toast(e instanceof Error && e.message ? e.message : "Couldn't read that drawing.", "bad");
   }
 }
 
@@ -109,7 +110,7 @@ function useDrop(): boolean {
       setOver(false);
       const file = [...(e.dataTransfer?.files ?? [])].find((f) => DRAWING.test(f.name));
       if (file) void importFile(file);
-      else toast("Drop a DXF or SVG drawing to turn it into an editable part.", "info");
+      else toast("Only DXF or SVG files.", "info");
     };
     window.addEventListener("dragover", onOver);
     window.addEventListener("dragleave", onLeave);
@@ -133,7 +134,7 @@ export function DesignPanel() {
   const params = useApp((s) => s.part.params);
   const over = useDrop();
   const pick = useRef<HTMLInputElement>(null);
-  const real = issues.filter((i) => i.severity !== "info");
+  const real = realIssues(issues);
   const notes = issues.filter((i) => i.severity === "info");
   const top = real[0]?.id ?? "";
 
@@ -157,7 +158,7 @@ export function DesignPanel() {
           if (file) void importFile(file);
         }}
       />
-      <button type="button" className="design-import" data-testid="import-button" onClick={() => pick.current?.click()} title="Turn a DXF or SVG drawing into a part with editable steps. You can also drop the file anywhere.">
+      <button type="button" className="design-import" data-testid="import-button" onClick={() => pick.current?.click()} title="Or drop a file anywhere">
         Import DXF / SVG
       </button>
     </>
@@ -167,7 +168,7 @@ export function DesignPanel() {
     return (
       <section className="design design-empty" data-over={over} aria-label="Import">
         {importer}
-        <p className="faint">Old drawing? Drop it here and every hole becomes a parameter.</p>
+        <p className="faint">Holes become parameters.</p>
       </section>
     );
   }

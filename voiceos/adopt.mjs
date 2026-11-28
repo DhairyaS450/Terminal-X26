@@ -85,6 +85,8 @@ if (!fs.existsSync(backup)) {
 for (const name of fs.readdirSync(BUILT)) {
   fs.cpSync(path.join(BUILT, name), path.join(target, name), { recursive: true });
 }
+// The copy needs to know where this checkout is, to start the hub when it is down (voiceos/src/hub.ts projectRoot).
+fs.writeFileSync(path.join(target, "root.txt"), `${path.resolve(HERE, "..")}\n`);
 
 const ours = JSON.parse(fs.readFileSync(path.join(BUILT, MANIFEST), "utf8"));
 ours.id = theirs.id;

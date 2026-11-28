@@ -3,14 +3,12 @@
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DEFAULT_PORT, HUB_HEADER, PROTOCOL } from "../../src/core/protocol";
 import type { ExecRequest, ExecResponse, HubStatus } from "../../src/core/protocol";
 import { HUB_HOST } from "../../src/core/tools";
-
-// Set by voiceos/build.mjs; absent when the source is run unbundled.
-declare const __SPOKEN_PARTS_ROOT__: string | undefined;
 
 export type HubFailure = "down" | "timeout" | "http" | "bad_json";
 
@@ -33,10 +31,31 @@ export function hubUrl(): string {
   return `http://${HUB_HOST}:${hubPort()}`;
 }
 
+/** Written next to an installed copy by voiceos/register.mjs and adopt.mjs: the checkout it came from. */
+export const ROOT_FILE = "root.txt";
+
+/**
+ * The Spoken Parts checkout, for starting the hub when it is down:
+ * SPOKEN_PARTS_ROOT, else the ROOT_FILE beside this server, else the folder two
+ * up when it runs from voiceos/integration. Nothing machine-specific is built in.
+ */
 export function projectRoot(): string {
   const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return typeof __SPOKEN_PARTS_ROOT__ === "string" ? __SPOKEN_PARTS_ROOT__ : "";
+  let here: string;
+  try {
+    here = dirname(fileURLToPath(import.meta.url));
+  } catch {
+    return "";
+  }
+  try {
+    const saved = readFileSync(join(here, ROOT_FILE), "utf8").trim();
+    if (saved) return saved;
+  } catch {
+    // Not an installed copy.
+  }
+  const up = join(here, "..", "..");
+  return existsSync(join(up, "server", "hub.mjs")) ? up : "";
 }
 
 /** What to type to get the app running, with the folder to type it in. `root` is the hub's own word for it when it is up. */

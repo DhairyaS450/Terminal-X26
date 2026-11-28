@@ -2,12 +2,8 @@
 // turn a raw hit into the point a spoken command will use.
 
 import { faceAxes } from "../../core/geom";
+import { num as fmt } from "../../core/numbers";
 import type { EdgeMeta, FaceMeta, PartGeometry, Vec3 } from "../../core/types";
-
-export function fmt(n: number, digits = 2): string {
-  const r = Math.round(n * 10 ** digits) / 10 ** digits;
-  return String(Object.is(r, -0) ? 0 : r);
-}
 
 const near = (a: number, b: number, tol = 1e-3) => Math.abs(a - b) <= tol;
 

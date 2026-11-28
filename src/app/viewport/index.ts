@@ -47,7 +47,6 @@ export interface ViewportDebug {
   settled(): boolean;
 }
 
-export type ViewportWithDebug = ViewportApi & { readonly debug: ViewportDebug };
 
 const SAMPLE_CAPACITY = 512;
 /** A sample held at least this long counts as the cursor resting there. */

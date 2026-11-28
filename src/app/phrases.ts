@@ -30,7 +30,6 @@ export const PHRASES: PhraseGroup[] = [
   },
   {
     title: "Check and fix",
-    note: "The checks run by themselves after every change. These ask out loud.",
     phrases: [
       "check the design",
       "will it tip over",
@@ -44,7 +43,6 @@ export const PHRASES: PhraseGroup[] = [
   },
   {
     title: "Point and say",
-    note: "Point at a face, or click a few edges, then speak.",
     pointer: true,
     phrases: [
       "hole here, M4",
@@ -82,7 +80,7 @@ export const PHRASES: PhraseGroup[] = [
   },
   {
     title: "Parts",
-    note: "A new part never replaces the old one: it is kept on the shelf.",
+    note: "Old parts stay on the shelf.",
     phrases: ["open part 1"],
   },
   {

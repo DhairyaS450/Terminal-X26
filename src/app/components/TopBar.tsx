@@ -1,6 +1,5 @@
 // Top bar: what the part is, undo and redo, the hardware linter's process
-// switch and verdict, the demo part, the VoiceOS link, the last round trip,
-// settings (material and kit live there) and help.
+// switch, the demo part, the last round trip, settings and help.
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -105,7 +104,6 @@ function Settings() {
   const prefs = useApp((s) => s.prefs);
   const material = useApp((s) => s.part.material);
   const kit = useApp((s) => s.part.kit);
-  const dimensions = useApp((s) => s.view.dimensions);
   const clock = useApp((s) => s.race.visible);
   const ref = useDismiss(open, () => useApp.setState({ settingsOpen: false }));
   const pitch = KITS.find((k) => k.key === kit)?.pitch ?? 8;
@@ -131,7 +129,7 @@ function Settings() {
           <div className="field">
             <div className="field-head">
               <span>Snap</span>
-              <small>The point under the cursor lands on this step, in mm.</small>
+              <small>Cursor step, mm.</small>
             </div>
             <Segmented<SnapMode>
               label="Snap increment"
@@ -149,7 +147,7 @@ function Settings() {
           <div className="field">
             <div className="field-head">
               <span>Kit</span>
-              <small>Sets the hole grid for "hole grid" and kit snapping.</small>
+              <small>Hole grid pitch.</small>
             </div>
             <Segmented label="Kit" value={kit} onPick={(key) => act({ type: "kitset", kit: key })} options={KITS.map((k) => ({ key: k.key, label: k.name }))} />
           </div>
@@ -164,26 +162,8 @@ function Settings() {
 
           <div className="field field-row">
             <div className="field-head">
-              <span>Dimension labels</span>
-              <small>Overall sizes drawn on the part.</small>
-            </div>
-            <button
-              type="button"
-              className="switch"
-              role="switch"
-              aria-checked={dimensions}
-              aria-label="Dimension labels"
-              data-on={dimensions}
-              onClick={() => act({ type: "display", mode: "dimensions", on: !dimensions })}
-            >
-              <i />
-            </button>
-          </div>
-
-          <div className="field field-row">
-            <div className="field-head">
               <span>Race clock</span>
-              <small>Times a run and counts its sentences. Ctrl+Alt+T</small>
+              <small>Ctrl+Alt+T</small>
             </div>
             <button type="button" className="switch" role="switch" aria-checked={clock} aria-label="Race clock" data-on={clock} data-testid="clock-switch" onClick={toggleRace}>
               <i />
@@ -213,7 +193,7 @@ function ProcessSwitch() {
             aria-checked={on}
             data-active={on}
             data-testid={`process-${key}`}
-            title={`Lint for ${LINT_PROFILES[fromProcess(key)].name} (Alt+${i + 1})`}
+            title={`${LINT_PROFILES[fromProcess(key)].name} · Alt+${i + 1}`}
             onClick={() => (hasPart ? key !== process && act({ type: "process", process: key }) : void loadDemoPart(key))}
           >
             {LINT_PROFILES[fromProcess(key)].label}
@@ -221,20 +201,6 @@ function ProcessSwitch() {
         );
       })}
     </div>
-  );
-}
-
-/** Red "2 issues" or green "Manufacturable ✓": the linter's verdict at a glance. */
-function LintPill() {
-  const hasPart = useApp((s) => s.part.hasPart);
-  const issues = useApp((s) => s.part.issues);
-  const real = issues.filter((i) => i.severity !== "info").length;
-  const state = !hasPart ? "none" : real ? "bad" : "ok";
-  return (
-    <span className="lint-pill" data-state={state} data-testid="lint-pill" title="What the hardware linter finds for the chosen process">
-      <i />
-      {!hasPart ? "No part" : real ? `${real} issue${real === 1 ? "" : "s"}` : "Manufacturable ✓"}
-    </span>
   );
 }
 
@@ -279,22 +245,20 @@ export function TopBar() {
       <div className="topbar-space" />
 
       <ProcessSwitch />
-      <LintPill />
-      <button type="button" className="demo-button" data-testid="load-demo" title="Load a 60 × 40 bracket with real flaws for every process (Alt+0)" onClick={() => void loadDemoPart()}>
-        Load demo part
-      </button>
+      {/* With no part, the empty state already offers the demo. */}
+      {part.hasPart && (
+        <button type="button" className="demo-button" data-testid="load-demo" title="Flawed 60 × 40 bracket · Alt+0" onClick={() => void loadDemoPart()}>
+          Load demo part
+        </button>
+      )}
 
       <div className="topbar-space" />
 
-      <span className="latency" title="Time from hearing the command to the rebuilt part" data-testid="latency">
+      <span className="latency" title="Voice to rebuilt part" data-testid="latency">
         {kernel === "loading" ? (
-          <>
-            <span className="spinner" aria-hidden="true" />
-            <span className="latency-words">loading kernel</span>
-          </>
+          <span className="spinner" aria-hidden="true" />
         ) : lastMs === null ? null : (
           <>
-            <span className="latency-words">heard → built in </span>
             <b>{lastMs}</b> ms
           </>
         )}
@@ -305,7 +269,7 @@ export function TopBar() {
         type="button"
         className="icon-button help-button"
         data-active={cheatOpen}
-        title="Things to say (?)"
+        title="Shortcut: ?"
         aria-label="Things to say"
         aria-expanded={cheatOpen}
         data-testid="help-button"

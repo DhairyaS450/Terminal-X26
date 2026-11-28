@@ -1135,9 +1135,6 @@ interface RawMesh {
   mixed: boolean;
 }
 
-/** Counts of what the mesher did, for tests and the speed bench. */
-export const kernelStats = { flatFaces: 0, fallbacks: 0, copiedWalls: 0 };
-
 /** A flat face with more holes than this is triangulated here instead of by the kernel. */
 const MANY_HOLES = 8;
 
@@ -1384,7 +1381,6 @@ function meshOf(shape: Solid, topo: Topo, areaOf: (face: number) => number, opts
     for (const [i, c] of copies) {
       const g = faceGroup.get(c.rep);
       if (!g || c.edges.some(([, e]) => !polys.has(e) || !lineGroup.has(e))) {
-        kernelStats.fallbacks += 1;
         return wholeMesh(shape, topo, opts);
       }
       let lo = Infinity;
@@ -1410,7 +1406,6 @@ function meshOf(shape: Solid, topo: Topo, areaOf: (face: number) => number, opts
         for (let k = lg.start * 3; k < (lg.start + lg.count) * 3; k++) extraLines.push(base.lines[k] + c.off[k % 3]);
         extraGroups.push({ start, count: lg.count, edge: mine });
       }
-      kernelStats.copiedWalls += 1;
     }
   }
   const pointsOf = (edge: number): number[] => {
@@ -1435,10 +1430,8 @@ function meshOf(shape: Solid, topo: Topo, areaOf: (face: number) => number, opts
     const flat = loops.every((l): l is number[] => l !== null) ? flatFace(info, areaOf(i), loops, memo) : null;
     // Anything odd about the face and the kernel meshes the whole part its own way, slower but sure.
     if (!flat) {
-      kernelStats.fallbacks += 1;
       return wholeMesh(shape, topo, opts);
     }
-    kernelStats.flatFaces += 1;
     const first = offset + vertices.length / 3;
     for (let k = 0; k < flat.points.length; k += 3) {
       vertices.push(flat.points[k], flat.points[k + 1], flat.points[k + 2]);
@@ -1706,4 +1699,3 @@ export class KernelCore implements Kernel {
   }
 }
 
-export { cross };

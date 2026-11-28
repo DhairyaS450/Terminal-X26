@@ -5,7 +5,7 @@
 
 import { mm } from "./describe";
 import { num } from "./numbers";
-import { deviceFor, FLEX_MM, standPhysics, steadyBase, stiffThickness, TAP_N } from "./stand";
+import { FLEX_MM, standPhysics, steadyBase, stiffThickness, TAP_N } from "./stand";
 import { findMaterial, MATERIALS } from "./standards";
 import type { Command, DesignIssue, Feature, IssueRule, PartGeometry, Process, StepStatus, Vec3 } from "./types";
 
@@ -252,20 +252,7 @@ function run({ features, steps, geometry: g, material, process }: CheckInput): D
   return out.sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.group === b.group ? 0 : a.group === "physics" ? -1 : 1));
 }
 
-function cap1(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
 /** Errors and warnings: the ones worth interrupting for. */
-export function realIssues(issues: readonly DesignIssue[]): DesignIssue[] {
+export function realIssues<T extends { severity: string }>(issues: readonly T[]): T[] {
   return issues.filter((i) => i.severity !== "info");
 }
-
-/** "2 issues for 3D printing" or "All checks pass for 3D printing". */
-export function checkHeadline(issues: readonly DesignIssue[], process: Process): string {
-  const real = realIssues(issues).length;
-  return real ? `${real} issue${real === 1 ? "" : "s"} for ${PROCESSES[process].name}` : `All checks pass for ${PROCESSES[process].name}`;
-}
-
-/** What a device on a stand weighs and is called, for a card. */
-export { deviceFor };

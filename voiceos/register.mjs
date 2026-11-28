@@ -120,6 +120,8 @@ fs.mkdirSync(dir, { recursive: true });
 for (const name of fs.readdirSync(BUILT)) {
   fs.cpSync(path.join(BUILT, name), path.join(dir, name), { recursive: true });
 }
+// The copy needs to know where this checkout is, to start the hub when it is down (voiceos/src/hub.ts projectRoot).
+fs.writeFileSync(path.join(dir, "root.txt"), `${path.resolve(HERE, "..")}\n`);
 console.log(`Copied the build to ${dir}`);
 console.log(`${manifest.tools?.length ?? 0} tools, ${manifest.intents?.length ?? 0} fast commands, hooks: ${Object.keys(manifest.hooks ?? {}).join(", ") || "none"}.`);
 

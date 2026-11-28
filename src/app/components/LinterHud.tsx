@@ -2,6 +2,7 @@
 // finding as a row (click to point at it on the part), and Auto-Fix, the same
 // command VoiceOS runs for "fix it for laser cutting". Green offers the export.
 
+import { realIssues } from "../../core/dfm";
 import { LINT_PROFILES, fromProcess } from "../../core/linter";
 import type { DesignIssue, Process } from "../../core/types";
 import { act, focusLint } from "../boot";
@@ -44,7 +45,7 @@ export function LinterHud() {
   const process = useApp((s) => s.part.process);
   const focus = useApp((s) => s.lintFocus);
   const busy = useApp((s) => s.busy > 0);
-  const real = issues.filter((i) => i.severity !== "info");
+  const real = realIssues(issues);
   const fixable = real.filter((i) => i.fix).length;
   const profile = LINT_PROFILES[fromProcess(process)];
   const passed = real.length === 0;
@@ -73,7 +74,7 @@ export function LinterHud() {
                 data-rule={i.code ?? i.rule}
                 data-severity={i.severity}
                 data-focus={lintId(i) !== null && lintId(i) === focus}
-                title={i.fix ? `${i.detail} · Auto-Fix: ${i.fix.label}` : i.detail}
+                title={i.detail}
                 onClick={() => pointAt(i)}
               >
                 <span className="lint-badge" data-severity={i.severity}>
@@ -81,7 +82,7 @@ export function LinterHud() {
                 </span>
                 <span className="lint-body">
                   <span className="lint-title">{i.title}</span>
-                  <span className="lint-fix">{i.fix ? `→ ${i.fix.label}` : "Needs a redesign"}</span>
+                  <span className="lint-fix">{i.fix ? `→ ${i.fix.label}` : "No auto-fix"}</span>
                 </span>
               </button>
             </li>
@@ -90,19 +91,19 @@ export function LinterHud() {
       )}
 
       {!passed && fixable > 0 && (
-        <button type="button" className="lint-autofix" data-testid="auto-fix" disabled={busy} onClick={runAutoFix}>
-          Auto-Fix for {profile.label}
-          <kbd>Alt F</kbd>
-        </button>
+        <>
+          <button type="button" className="lint-autofix" data-testid="auto-fix" disabled={busy} onClick={runAutoFix}>
+            Auto-Fix
+            <kbd>Alt F</kbd>
+          </button>
+          <p className="lint-hint">or say “fix it”</p>
+        </>
       )}
       {passed && (
         <button type="button" className="lint-export" data-testid="lint-export" disabled={busy} onClick={() => act({ type: "export", formats: exp.formats })}>
           {exp.label}
         </button>
       )}
-      <p className="lint-hint">
-        {passed ? `Say “switch to ${process === "cnc" ? "laser cutting" : "CNC"}” to lint it again.` : `Or say “fix it for ${profile.name}”.`}
-      </p>
     </section>
   );
 }

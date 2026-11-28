@@ -35,12 +35,12 @@ export function EmptyState() {
       <p className="empty-say">
         <span>Say</span> “{FIRST_SENTENCE}”
       </p>
-      <p className="empty-sub">The mouse says where. Your voice says what, and how much.</p>
+      <p className="empty-sub">Point for where. Say what and how much.</p>
       <button type="button" className="empty-demo" data-testid="empty-demo" onClick={() => void loadDemoPart()}>
         <span className="empty-demo-dot" aria-hidden="true" />
         <span>
           <b>Load the demo bracket</b>
-          <small>Lint it for 3D print, laser or CNC, then say “fix it”. Alt+0</small>
+          <small>Flawed on purpose. Say “fix it”. Alt+0</small>
         </span>
       </button>
       <div className="starters">
@@ -60,13 +60,13 @@ export function EmptyState() {
         {kernel === "loading" && (
           <>
             <span className="spinner" aria-hidden="true" />
-            Loading the geometry kernel. You can already speak.
+            Loading… you can already speak.
           </>
         )}
-        {kernel === "failed" && "The geometry kernel could not start. Reload the page."}
+        {kernel === "failed" && "The 3D engine failed to start. Reload the page."}
         {kernel === "ready" && (
           <span>
-            Or type it below. Say <b>help</b> for more things to say.
+            Say <b>help</b> for more.
           </span>
         )}
       </p>
@@ -83,7 +83,7 @@ export function CheatSheet() {
       <header className="sheet-head">
         <div>
           <h2>Things to say</h2>
-          <p>Click one to run it, or say it your own way.</p>
+          <p>Click to run, or say it your way.</p>
         </div>
         <button type="button" className="icon-button" aria-label="Close" onClick={() => useApp.setState({ cheatOpen: false })}>
           <Icon name="close" />
@@ -126,7 +126,7 @@ export function CheatSheet() {
               <dt>
                 <kbd>/</kbd>
               </dt>
-              <dd>Focus the command bar</dd>
+              <dd>Focus command bar</dd>
             </div>
             <div>
               <dt>
@@ -138,7 +138,7 @@ export function CheatSheet() {
               <dt>
                 <kbd>Ctrl</kbd> <kbd>Z</kbd>
               </dt>
-              <dd>Undo, with Shift to redo</dd>
+              <dd>Undo (Shift: redo)</dd>
             </div>
             <div>
               <dt>
@@ -156,13 +156,13 @@ export function CheatSheet() {
               <dt>
                 <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd>
               </dt>
-              <dd>Race clock, or say "start the clock"</dd>
+              <dd>Race clock</dd>
             </div>
             <div>
               <dt>
                 <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>1-6</kbd>
               </dt>
-              <dd>Jump to a step of the demo part</dd>
+              <dd>Demo checkpoint</dd>
             </div>
           </dl>
           <button type="button" className="sheet-reset" onClick={() => act({ type: "reset" })}>

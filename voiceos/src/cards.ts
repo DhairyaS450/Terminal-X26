@@ -2,6 +2,7 @@
 // notch cards built from the hub's answer, and the short description of the
 // part that lets the agent resolve "this" and "here".
 
+import { realIssues } from "../../src/core/dfm";
 import { materialName } from "../../src/core/describe";
 import { num } from "../../src/core/numbers";
 import type { HubStatus, PartSummary, PointerSummary, WireFile, WireResult } from "../../src/core/protocol";
@@ -149,7 +150,7 @@ export function contextText(status: HubStatus): string {
   } else {
     lines.push('There is no part yet. A request like "start a plate 96 by 64, 3 thick" creates one.');
   }
-  const found = (part.issues ?? []).filter((i) => i.severity !== "info");
+  const found = realIssues(part.issues ?? []);
   if (part.lint) {
     lines.push(`Hardware linter (${part.lint.process}): ${part.lint.passed ? "PASS, manufacturable" : `FAIL, ${part.lint.issues} issue${part.lint.issues === 1 ? "" : "s"} (${part.lint.rules.join(", ")})`}. Say: "${part.lint.summary}"${part.lint.passed ? "" : " auto_fix_for_process repairs them."}`);
   }

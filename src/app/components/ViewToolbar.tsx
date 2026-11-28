@@ -22,10 +22,11 @@ const MODES: { mode: DisplayMode; icon: IconName; label: string; say: string }[]
   { mode: "xray", icon: "xray", label: "X-ray", say: "x-ray" },
 ];
 
+/** The button's name and its sentence; just the sentence when they are the same words. */
 function Tip({ label, say }: { label: string; say: string }) {
   return (
     <span className="tip" role="tooltip">
-      {label}
+      {label.toLowerCase() !== say.toLowerCase() && label}
       <em>say "{say}"</em>
     </span>
   );

@@ -2,6 +2,7 @@
 // It answers to buttons, to Ctrl+Alt+T, and to a few sentences that the shell
 // takes for itself before the CAD parser sees them.
 
+import { plural } from "../core/numbers";
 import { useApp } from "./store";
 import type { RaceState } from "./store";
 
@@ -20,7 +21,6 @@ export function clockText(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}.${tenths % 10}`;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function spoken(ms: number): string {
   const s = Math.round(ms / 100) / 10;

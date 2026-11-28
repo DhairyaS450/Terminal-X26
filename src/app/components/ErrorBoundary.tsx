@@ -34,14 +34,14 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     return (
       <div className="crash" role="alert" data-testid="crash">
         <div className="crash-card">
-          <h2>Something broke in the panels.</h2>
-          <p>Your part is saved. Show it again, or reload the page.</p>
+          <h2>Something broke.</h2>
+          <p>Your part is saved.</p>
           <div className="crash-actions">
             <button type="button" className="crash-primary" onClick={this.retry} autoFocus>
-              Show the part again
+              Try again
             </button>
             <button type="button" onClick={this.reload}>
-              Reload the page
+              Reload
             </button>
           </div>
         </div>

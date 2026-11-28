@@ -61,9 +61,8 @@ const bundle = await build({
   ...serverOptions,
   outfile: join(OUT, "server.ts"),
   banner: { js: banner },
+  // No folder of this machine goes into the bundle: the server finds the checkout itself (see projectRoot).
   define: {
-    // The server starts the hub from this checkout when it is not running.
-    __SPOKEN_PARTS_ROOT__: JSON.stringify(ROOT),
     __SPOKEN_PARTS_VERSION__: JSON.stringify(pkg.version),
     __SPOKEN_PARTS_BUILD__: JSON.stringify(stamp),
   },
@@ -130,7 +129,7 @@ It is generated. Do not edit these files; change \`voiceos/src\` or
 
 1. In the Spoken Parts project run \`npm install\`, then \`npm run build\`.
 2. In VoiceOS open Settings, Agent Mode, Integrations, and choose **Install from folder**.
-3. Pick this folder: \`${OUT}\`
+3. Pick this folder: \`voiceos/integration\` in the Spoken Parts project.
 
 VoiceOS runs \`bun server.ts\` here. The server talks to the Spoken Parts hub on
 this computer (port 4517, or the ${tools.PORT_ENV} environment variable). Only

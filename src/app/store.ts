@@ -3,11 +3,11 @@
 
 import { create } from "zustand";
 import { describeFeature } from "../core/describe";
-import type { PartSummary, Source } from "../core/protocol";
+import type { PartsList, PartSummary, SessionApi, Source } from "../core/protocol";
 import { summarize } from "../core/protocol";
 import type { ParamView } from "../core/params";
 import type { LintReport } from "../core/linter";
-import type { DesignIssue, Feature, GlanceBlock, Process, StepStatus } from "../core/types";
+import type { DesignIssue, Feature, GlanceBlock, Process } from "../core/types";
 import type { DisplayMode } from "./viewport-api";
 
 /** Where a command came from, as shown to the person. Clicks and demo checkpoints are ours alone. */
@@ -33,7 +33,6 @@ export interface PartView {
   kit: string;
   canUndo: boolean;
   canRedo: boolean;
-  buildMs: number;
   /** What the design checks found, worst first, and how the part will be made. */
   issues: DesignIssue[];
   process: Process;
@@ -71,10 +70,7 @@ export interface BarState {
 }
 
 /** The parts shelf as the shell shows it. index: the open part, 0-based. */
-export interface ShelfView {
-  index: number;
-  items: { name: string; steps: number }[];
-}
+export type ShelfView = PartsList;
 
 export interface Toast {
   id: number;
@@ -120,14 +116,12 @@ export interface RaceState {
 
 interface AppState {
   kernel: "loading" | "ready" | "failed";
-  kernelError: string | null;
   restoring: boolean;
   part: PartView;
   newestStep: string | null;
   view: ViewState;
   prefs: Prefs;
   hub: HubState;
-  exportDir: string | null;
   lastMs: number | null;
   busy: number;
   bar: BarState;
@@ -182,7 +176,6 @@ const EMPTY_PART: PartView = {
   kit: "gobilda",
   canUndo: false,
   canRedo: false,
-  buildMs: 0,
   issues: [],
   process: "cnc",
   params: [],
@@ -195,14 +188,12 @@ const initialPrefs = loadPrefs();
 
 export const useApp = create<AppState>(() => ({
   kernel: "loading",
-  kernelError: null,
   restoring: false,
   part: EMPTY_PART,
   newestStep: null,
   view: { display: "shaded", dimensions: initialPrefs.dimensions, grid: initialPrefs.grid, section: false, spin: false },
   prefs: initialPrefs,
   hub: "connecting",
-  exportDir: null,
   lastMs: null,
   busy: 0,
   bar: IDLE_BAR,
@@ -226,50 +217,18 @@ const get = useApp.getState;
 let nextId = 1;
 export const newId = () => nextId++;
 
-type SessionLike = {
-  features: Feature[];
-  steps: StepStatus[];
-  geometry: Parameters<typeof summarize>[0]["geometry"];
-  material: string;
-  kit: string;
-  canUndo: boolean;
-  canRedo: boolean;
-  buildMs: number;
-  /** The parts shelf; optional so an older session still drives the shell. */
-  parts?: () => ShelfView;
-  /** The design checks and named parameters; optional for the same reason. */
-  issues?: DesignIssue[];
-  process?: Process;
-  params?: () => ParamView[];
-  lint?: LintReport;
-};
-
-/** The named parameters as the session reports them, or none when it cannot. */
-function readParams(s: SessionLike): ParamView[] {
+/** The named parameters, or none when a step's numbers cannot be read. */
+function readParams(s: SessionApi): ParamView[] {
   try {
-    return typeof s.params === "function" ? s.params() : [];
+    return s.params();
   } catch (e) {
     console.error("params:", e);
     return [];
   }
 }
 
-/** The shelf as the session reports it, or none when it cannot. */
-function readShelf(s: SessionLike): ShelfView {
-  try {
-    const shelf = typeof s.parts === "function" ? s.parts() : null;
-    if (!shelf || !Array.isArray(shelf.items)) return { index: 0, items: [] };
-    const items = shelf.items.map((x) => ({ name: String(x?.name ?? "part"), steps: Number(x?.steps) || 0 }));
-    const index = Number.isInteger(shelf.index) && shelf.index >= 0 && shelf.index < items.length ? shelf.index : 0;
-    return { index, items };
-  } catch (e) {
-    console.error("shelf:", e);
-    return { index: 0, items: [] };
-  }
-}
-
 /** Copy the session's current state into the store. */
-export function syncPart(s: SessionLike): void {
+export function syncPart(s: SessionApi): void {
   const before = get().part.steps;
   const known = new Set(before.map((x) => x.id));
   const steps: StepView[] = s.features.map((f, i) => {
@@ -287,7 +246,7 @@ export function syncPart(s: SessionLike): void {
       }
     }
   }
-  const shelf = readShelf(s);
+  const shelf = s.parts();
   const was = get().shelf;
   // A part went onto the shelf: there are more parts than a moment ago. Not on the restore.
   const grew = shelf.items.length > was.items.length && was.items.length > 0 && !get().restoring;
@@ -302,9 +261,8 @@ export function syncPart(s: SessionLike): void {
       kit: s.kit,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
-      buildMs: s.buildMs,
-      issues: Array.isArray(s.issues) ? s.issues : [],
-      process: s.process ?? "cnc",
+      issues: s.issues,
+      process: s.process,
       params: readParams(s),
       lint: s.lint && s.features.length ? s.lint : null,
     },

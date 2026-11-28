@@ -172,6 +172,12 @@ export function wordsToDigits(text: string): string {
   return out.join(" ");
 }
 
+/** "3 holes", "1 hole". */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Rounded to the nearest step, decimal-clean: 3.3 stays 3.3, not 3.3000000000000003. */
+export const roundTo = (n: number, step = 0.01) => Number((Math.round(n / step) * step).toFixed(6));
+
 export function num(n: number, digits = 2): string {
   const r = Math.round(n * 10 ** digits) / 10 ** digits;
   return String(Object.is(r, -0) ? 0 : r);

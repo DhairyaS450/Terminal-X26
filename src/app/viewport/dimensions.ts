@@ -5,7 +5,7 @@
 
 import type { PerspectiveCamera } from "three";
 import type { Vec3 } from "../../core/types";
-import { fmt } from "./describe";
+import { num as fmt } from "../../core/numbers";
 import { FatLines } from "./fatlines";
 import type { Overlay, Project, Projected } from "./overlay";
 import { HEX } from "./theme";

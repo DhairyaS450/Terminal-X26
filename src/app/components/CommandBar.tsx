@@ -7,7 +7,6 @@ import type { ChangeEvent, ClipboardEvent, KeyboardEvent } from "react";
 import { sayText } from "../boot";
 import { handleExec, parseSpoken, runVoice, voiceTwin } from "../exec";
 import { Icon } from "../icons";
-import { FIRST_SENTENCE } from "../phrases";
 import { isClockSentence } from "../race";
 import type { Origin, TranscriptEntry } from "../store";
 import { useApp } from "../store";
@@ -82,16 +81,14 @@ function Before({ entry, hasPart, steps }: { entry: TranscriptEntry | undefined;
         <Icon name="pointer" size={12} />
         {hasPart && steps > 1 ? (
           <span className="before-text">
-            Next, say <b>another one here</b>, <b>make it thicker</b> or <b>get rid of that</b>
+            Try <b>another one here</b> · <b>make it thicker</b>
           </span>
         ) : hasPart ? (
           <span className="before-text">
-            Next, point at the part and say <b>hole here, M4</b> or <b>a small hole here</b>
+            Point and say <b>hole here, M4</b>
           </span>
         ) : (
-          <span className="before-text">
-            Start with <b>{FIRST_SENTENCE}</b>
-          </span>
+          <span className="before-text">Or type it here.</span>
         )}
       </div>
     );
@@ -387,7 +384,7 @@ export function CommandBar() {
               </span>
               {bar.origin !== "click" && bar.text && <span className="heard-text">{bar.text}</span>}
               {bar.origin !== "click" && bar.heardAs && (
-                <span className="heard-as" data-testid="heard-as" title="The words were repaired to this">
+                <span className="heard-as" data-testid="heard-as">
                   understood as: {bar.heardAs}
                 </span>
               )}
@@ -451,7 +448,7 @@ export function CommandBar() {
             onChange={onChange}
             onPaste={onPaste}
             onKeyDown={onKeyDown}
-            placeholder="Say it, or type it"
+            placeholder="Say or type"
             aria-label="Command"
             autoComplete="off"
             autoCorrect="off"
@@ -461,14 +458,14 @@ export function CommandBar() {
           />
           <span className="command-context">
             {hoverLabel && (
-              <span className="context-chip" data-kind="this" title="What the mouse is pointing at">
+              <span className="context-chip" data-kind="this" title="Pointed at">
                 <i />
                 <b>this</b>
                 {hoverLabel}
               </span>
             )}
             {these && (
-              <span className="context-chip" data-kind="these" title="What is selected">
+              <span className="context-chip" data-kind="these" title="Selected">
                 <i />
                 <b>these</b>
                 {these}

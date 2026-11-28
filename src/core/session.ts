@@ -3,15 +3,15 @@
 // pointer context, turns the command into feature-list changes, and asks the
 // kernel to rebuild. A change that breaks the part is rejected, not kept.
 
-import { cap, describeFeature, holeLabel, massText, materialName, mm, partName, partWords } from "./describe";
+import { cap, describeFeature, holeLabel, massText, mm, partName, partWords, TABLET_WIDTH } from "./describe";
 import { checkDesign, PROCESS_KEYS, PROCESSES, processFor, realIssues } from "./dfm";
 import { asDesignIssue, clampWords, fromProcess, LINT_PROFILES, lintModel, wireReport } from "./linter";
-import type { LintIssue, LintReport } from "./linter";
+import type { LintReport } from "./linter";
 import { findParam, listParams, paramCommand } from "./params";
 import type { ParamView } from "./params";
 import { STAND_DEFAULTS, standProblem } from "./stand";
 import { add, cross, dist, dot, edgeInClass, faceAxes, mul, relOf, sub } from "./geom";
-import { num } from "./numbers";
+import { num, plural, roundTo as round } from "./numbers";
 import type { PartsList, SavedState, SessionApi } from "./protocol";
 import { BUILD_LIMIT_S, KERNEL_TIMEOUT } from "./protocol";
 import { counterbore, countersink, findKit, findMaterial, holeDiameter, KITS, MATERIALS, metricSpec, MOTOR_MOUNTS, nextMetric } from "./standards";
@@ -34,10 +34,7 @@ const FACE_DIR: Record<Exclude<FaceTarget, "pointer">, Vec3> = {
 };
 const START_HINT = 'Start a part first. Say "start a plate, 96 by 64, 3 thick".';
 
-// Decimal-clean, so a size set to 3.3 is stored as 3.3 and not 3.3000000000000003.
-const round = (n: number, step = 0.01) => Number((Math.round(n / step) * step).toFixed(6));
 const header = (trailing: string, icon = "sparkle"): GlanceBlock => ({ type: "header", icon, title: "Spoken Parts", trailing: cap(trailing, 40) });
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const KIND_NAME: Record<FeatureKind, string> = {
   plate: "plate", lbracket: "bracket", disc: "disc", stand: "stand", extrude: "extrude", hole: "hole", slot: "slot", pocket: "pocket",
@@ -1158,12 +1155,12 @@ export class Session implements SessionApi {
           icon: i.severity === "info" ? "check" : "x",
           title: cap(i.title, 60),
           subtitle: cap(i.fix ? `${i.detail} · fix: ${lower(i.fix.label)}` : i.detail, 72),
-          badge: i.severity === "info" ? undefined : { text: i.severity === "error" ? "Error" : "Warning", tone: i.severity === "error" ? "bad" : "neutral" },
+          badge: i.severity === "info" ? undefined : { text: i.severity === "error" ? "Error" : "Warn", tone: i.severity === "error" ? "bad" : "neutral" },
         }));
     return [
       header(real.length ? `${plural(real.length, "issue")} · ${label}` : `Manufacturable · ${label}`, real.length ? "x" : "check"),
       ...(rows.length ? [{ type: "list", rows }] : [{ type: "stats", items: [{ label: "Errors", value: String(errors), tone: errors ? "bad" : "good" }, { label: "Warnings", value: String(real.length - errors), tone: real.length - errors ? "neutral" : "good" }] }]),
-      { type: "badges", items: [{ text: cap(label, 24), tone: "neutral" }, { text: real.length ? (fixable ? `Say "fix it for ${label}"` : "Needs a redesign") : "Ready to export", tone: real.length ? "bad" : "good" }] },
+      { type: "badges", items: [{ text: cap(label, 24), tone: "neutral" }, { text: real.length ? (fixable ? `Say "fix it"` : "No auto-fix") : "Ready to export", tone: real.length ? "bad" : "good" }] },
     ];
   }
 
@@ -1291,7 +1288,7 @@ export class Session implements SessionApi {
         say = `Plate, ${mm(w)} by ${mm(d)}, ${mm(t)} thick, with ${n === 1 ? "a" : n === 2 ? "two" : "four"} ${holeLabel({ ...holeSpec, id: "", kind: "hole" })} hole${n === 1 ? "" : "s"}.`;
       }
     } else if (cmd.shape === "stand") {
-      const d = STAND_DEFAULTS[cmd.device ?? ((cmd.width ?? 0) >= 140 ? "tablet" : "phone")];
+      const d = STAND_DEFAULTS[cmd.device ?? ((cmd.width ?? 0) >= TABLET_WIDTH ? "tablet" : "phone")];
       const stand: StandFeature = {
         id: this.id(), kind: "stand",
         w: pos(cmd.width, d.w, "width"), base: pos(cmd.length, d.base, "length"), h: pos(cmd.height, d.h, "height"), ang: pos(cmd.angle, d.ang, "angle"),
@@ -1302,7 +1299,7 @@ export class Session implements SessionApi {
       feats.push(stand);
       // A stand is printed: weigh and check it as plastic unless the person already chose one.
       if (processFor(this.material) !== "fdm" && !this.chosen) this.material = "pla";
-      say = `${stand.w >= 140 ? "Tablet" : "Phone"} stand, ${mm(stand.base)} deep, ${mm(stand.w)} wide, leaning at ${mm(stand.ang)} degrees.`;
+      say = `${stand.w >= TABLET_WIDTH ? "Tablet" : "Phone"} stand, ${mm(stand.base)} deep, ${mm(stand.w)} wide, leaning at ${mm(stand.ang)} degrees.`;
     } else if (cmd.shape === "disc") {
       const dia = pos(cmd.diameter, 60, "diameter");
       const t = pos(cmd.thickness, 3, "thickness");
@@ -1603,7 +1600,7 @@ export class Session implements SessionApi {
 
   /** The feature a pattern should copy, and a representative anchor on it. */
   private patternSource(target: FeatureTarget | undefined, ptr: PointerContext): { src: HoleFeature | SlotFeature | PocketFeature; seed: Anchor } {
-    const g = this.need();
+    this.need();
     const newest = () => [...this.features].reverse().find((f) => CUTTABLE.includes(f.kind));
     let src: Feature | undefined;
     if (target?.by === "pointer") {
@@ -1779,7 +1776,7 @@ export class Session implements SessionApi {
       // The grid fills the whole face, so a second one there has no room: say that, not that the face is small.
       const already = this.features.find((x): x is Extract<Feature, { kind: "grid" }> => x.kind === "grid" && this.faceOfRef(x.face) === face);
       if (already) {
-        throw new Oops(`There is already a ${already.kit} grid on that face, and it fills it. Say undo to take it off, or point at another face.`);
+        throw new Oops(`That face already has a ${already.kit} grid. Point at another face.`);
       }
       const f: Feature = { id: this.id(), kind: "grid", face: this.faceRef(face, point), pitch: kit.pitch, dia: kit.dia, margin: round(kit.dia / 2 + 2, 0.1), kit: kit.name };
       return this.commit("kit", [...this.features, f], (steps) => `${kit.name} grid: ${mm(kit.pitch)} pitch, ${plural(this.statusOf(steps, f.id)?.count ?? 0, `${kit.spec} hole`)}.`);
@@ -1833,7 +1830,7 @@ export class Session implements SessionApi {
     }
     // A later step that no longer fits: say it about the size, not about where to point.
     const broke = (step: number, title: string) =>
-      `With the ${label} at ${mm(next)}, it would break step ${step}: the ${title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} would no longer fit on the ${KIND_NAME[b.kind]}. Keep the ${label} ${next < cur ? "bigger" : "smaller"} than that, or move or delete step ${step} first.`;
+      `At ${mm(next)}, step ${step}'s ${title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} wouldn't fit. Keep the ${label} ${next < cur ? "bigger" : "smaller"}, or move step ${step}.`;
     return this.commit("resize", [nb, ...this.features.slice(1)], () => `${label[0].toUpperCase()}${label.slice(1)} is now ${mm(next)}${k === "ang" ? " degrees" : ""}.`, {}, broke);
   }
 
@@ -1870,7 +1867,7 @@ export class Session implements SessionApi {
         if (n.deep <= under - drop - n.floor + 1e-9) continue;
         const least = Math.ceil((n.deep + n.floor + drop - under + to) * 10 - 1e-6) / 10;
         const step = this.stepNo(f);
-        return `The ${n.what} in step ${step} is ${mm(n.deep)} deep, too deep for a ${thing} ${mm(to)} thick. Keep the ${thing} at least ${mm(least)} thick, or delete step ${step} first.`;
+        return `Step ${step}'s ${n.what} is ${mm(n.deep)} deep. Keep the ${thing} at least ${mm(least)} thick.`;
       }
     }
     return null;
@@ -2150,7 +2147,7 @@ export class Session implements SessionApi {
     if (!Number.isFinite(thick)) return null;
     if (h.cbore && h.cbore.depth > thick - 0.5) return `A counterbore ${mm(h.cbore.depth)} deep does not fit: the part is only ${mm(thick)} thick there. Keep it under ${mm(round(thick - 0.5, 0.1))} deep.`;
     const deep = sinkDepth(h);
-    if (h.csink && deep > thick - 0.2) return `That countersink is ${mm(round(deep, 0.1))} deep and the part is only ${mm(thick)} thick there. Make the part thicker or use a smaller screw.`;
+    if (h.csink && deep > thick - 0.2) return `Countersink ${mm(round(deep, 0.1))} deep in a ${mm(thick)} part. Thicken it or use a smaller screw.`;
     return null;
   }
 

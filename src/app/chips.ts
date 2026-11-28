@@ -1,7 +1,7 @@
 // A Command in a few short words, for the chips under the command bar:
 // the person sees how their sentence was understood before they see the part.
 
-import { materialName } from "../core/describe";
+import { materialName, TABLET_WIDTH } from "../core/describe";
 import { num } from "../core/numbers";
 import { KITS } from "../core/standards";
 import type { Command, EdgeTarget, FaceTarget, FeatureTarget, Where } from "../core/types";
@@ -53,7 +53,7 @@ export function chipsFor(c: Command): string[] {
   const out: (string | null | undefined | false)[] = [];
   switch (c.type) {
     case "create": {
-      out.push(c.shape === "stand" ? (c.device === "tablet" || (c.width ?? 0) >= 140 ? "tablet stand" : "phone stand") : SHAPE[c.shape]);
+      out.push(c.shape === "stand" ? (c.device === "tablet" || (c.width ?? 0) >= TABLET_WIDTH ? "tablet stand" : "phone stand") : SHAPE[c.shape]);
       const dims =
         c.shape === "stand"
           ? [c.length !== undefined ? `${n(c.length)} deep` : null, c.width !== undefined ? `${n(c.width)} wide` : null, c.angle !== undefined ? `${n(c.angle)}°` : null, c.thickness !== undefined ? `${n(c.thickness)} thick` : null]
@@ -114,7 +114,8 @@ export function chipsFor(c: Command): string[] {
       out.push("circular pattern", `${c.n} around`, target(c.target));
       break;
     case "fillet":
-      out.push("fillet", `R${n(c.r)}`, edges(c.edges));
+      // "Round off the corners a bit": the session picks the size, so there is no number to show.
+      out.push("fillet", c.auto ? "auto size" : `R${n(c.r)}`, edges(c.edges));
       break;
     case "chamfer":
       out.push("chamfer", `${n(c.d)} mm`, edges(c.edges));
@@ -138,7 +139,8 @@ export function chipsFor(c: Command): string[] {
       out.push("delete", target(c.target));
       break;
     case "move":
-      out.push("move", target(c.target), `${n(c.dist)} ${c.dir}`);
+      // "Move that hole here" goes to a place, not by a distance.
+      out.push("move", target(c.target), c.to ? where(c.to) : `${n(c.dist)} ${c.dir}`);
       break;
     case "mirror":
       out.push("mirror", c.target ? target(c.target) : "the object", c.axis === "x" ? "left to right" : "front to back");
@@ -250,7 +252,7 @@ export function flashLabel(c: Command): string | undefined {
     case "extrude":
       return `${c.dist > 0 ? "+" : "−"}${n(Math.abs(c.dist))}`;
     case "fillet":
-      return `R${n(c.r)}`;
+      return c.auto ? "fillet" : `R${n(c.r)}`;
     case "chamfer":
       return `C${n(c.d)}`;
     case "slot":

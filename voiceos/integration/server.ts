@@ -1,5 +1,5 @@
 // GENERATED FILE: do not edit.
-// source-hash: 0395accaf427
+// source-hash: 53ef6745ecc6
 // source-files: src/core/describe.ts;src/core/dfm.ts;src/core/linter.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/stand.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts;voiceos/src/turnlog.ts
 // Built by voiceos/build.mjs from voiceos/src/server.ts. Change the source, then run "node voiceos/build.mjs".
 // Plain JavaScript with every dependency inlined, in a .ts file because that is what VoiceOS runs: bun server.ts
@@ -36920,6 +36920,9 @@ function findProcess(text) {
   if (/\b(?:cnc|mill(?:ing|ed)?|machin(?:e|ed|ing)|router|routing)\b/.test(t)) return "cnc";
   return null;
 }
+function realIssues(issues) {
+  return issues.filter((i) => i.severity !== "info");
+}
 
 // src/core/parser.ts
 var LENIENT = false;
@@ -40519,7 +40522,7 @@ function contextText(status) {
   } else {
     lines.push('There is no part yet. A request like "start a plate 96 by 64, 3 thick" creates one.');
   }
-  const found = (part.issues ?? []).filter((i) => i.severity !== "info");
+  const found = realIssues(part.issues ?? []);
   if (part.lint) {
     lines.push(`Hardware linter (${part.lint.process}): ${part.lint.passed ? "PASS, manufacturable" : `FAIL, ${part.lint.issues} issue${part.lint.issues === 1 ? "" : "s"} (${part.lint.rules.join(", ")})`}. Say: "${part.lint.summary}"${part.lint.passed ? "" : " auto_fix_for_process repairs them."}`);
   }
@@ -40541,8 +40544,9 @@ function contextText(status) {
 // voiceos/src/hub.ts
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 var HubError = class extends Error {
   constructor(kind, message) {
     super(message);
@@ -40558,10 +40562,23 @@ function hubPort() {
 function hubUrl() {
   return `http://${HUB_HOST}:${hubPort()}`;
 }
+var ROOT_FILE = "root.txt";
 function projectRoot() {
   const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return true ? "C:\\Coding\\spoken-parts" : "";
+  let here;
+  try {
+    here = dirname(fileURLToPath(import.meta.url));
+  } catch {
+    return "";
+  }
+  try {
+    const saved = readFileSync(join(here, ROOT_FILE), "utf8").trim();
+    if (saved) return saved;
+  } catch {
+  }
+  const up = join(here, "..", "..");
+  return existsSync(join(up, "server", "hub.mjs")) ? up : "";
 }
 function howToStart(root) {
   const folder = root?.trim() || projectRoot();
@@ -40877,7 +40894,7 @@ function rawToolCall(message) {
 
 // voiceos/src/server.ts
 var VERSION = true ? "0.1.0" : "0.0.0";
-var BUILD = true ? "0395accaf427" : "unbundled";
+var BUILD = true ? "53ef6745ecc6" : "unbundled";
 function log(line) {
   console.error(`[spoken-parts] ${line}`);
 }
