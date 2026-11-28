@@ -11,7 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { parse } from "../../src/core/parser";
-import { PROTOCOL } from "../../src/core/protocol";
+import { BUILD_LIMIT_S, PROTOCOL } from "../../src/core/protocol";
 import type { ExecResponse, HubStatus, PartSummary, WireFile, WireResult } from "../../src/core/protocol";
 import { coerceArg, createsPart, describeRequest, isClockSentence, FAST_COMMANDS_PREF, HOOK_TOOLS, hookTakes, meantForAnotherApp, planTool, rewritesHistory, sameCommand, SERVER_INSTRUCTIONS, TOOLS } from "../../src/core/tools";
 import type { HookApp, JsonProp, ToolDef, ToolPlan } from "../../src/core/tools";
@@ -230,7 +230,9 @@ async function runTool(tool: ToolDef, args: Record<string, unknown>): Promise<To
     const request = plan.kind === "commands" ? { commands: plan.commands } : heard?.commands ? { text: plan.text, commands: heard.commands } : { text: plan.text };
     // A tool call lands seconds after the sentence; by now the mouse has moved on. The app took a
     // snapshot of the pointer when the transcript hook fired, and this asks it to use that.
-    const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: 20000 }, 24000);
+    // Longer than the kernel's own limit for a rebuild, so a script that runs too long comes back with
+    // the kernel's answer (what to change) instead of a bare "still working".
+    const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: (BUILD_LIMIT_S + 6) * 1000 }, (BUILD_LIMIT_S + 10) * 1000);
     if (!res.ok) {
       log(`${tool.name} ${ms(t0)}ms transport ${res.error ?? "error"}`);
       return failure(transportMessage(res, status.url || hubUrl()));

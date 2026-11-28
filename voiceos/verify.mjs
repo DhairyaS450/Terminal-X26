@@ -75,7 +75,7 @@ async function loadParser() {
 }
 
 const TINY_JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
-const STEP_TITLES = { extrude: "Extrude", hole: "M4 clearance hole", slot: "Slot", pocket: "Pocket", pattern: "Pattern", cpattern: "Circular pattern", fillet: "Fillet", chamfer: "Chamfer", kit: "Kit holes", rotate: "Rotate" };
+const STEP_TITLES = { extrude: "Extrude", hole: "M4 clearance hole", slot: "Slot", pocket: "Pocket", pattern: "Pattern", cpattern: "Circular pattern", fillet: "Fillet", chamfer: "Chamfer", kit: "Kit holes", rotate: "Rotate", mirror: "Mirror" };
 
 function createMockHub(parser) {
   const exportDir = join(ROOT, "tests", "out", "voiceos", "exports");

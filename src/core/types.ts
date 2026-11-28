@@ -187,9 +187,15 @@ export interface GridFeature extends FeatureBase {
 /**
  * A step made by code: a replicad script that gets the part so far (`base`,
  * null when it is the first step), its own numbers (`params`) and the spot it
- * was pointed at (`at`), and returns the new solid. It reruns on every
- * rebuild, so editing a number before it, or one of its params, works as for
- * any other step.
+ * was pointed at (`at`). It reruns on every rebuild, so editing a number
+ * before it, or one of its params, works as for any other step.
+ *
+ * With `mode` "add" or "cut" the script returns only its own body, an object,
+ * and the kernel fuses it to the part or cuts it away. The kernel then knows
+ * the body, so it can place it (`turns`, then `offset`) and copy it (`grid`,
+ * `around`, `mirror`) before the boolean: the object moves, turns and
+ * repeats without its code changing. With no mode ("replace", the old way)
+ * the script returns the whole part and none of that applies.
  */
 export interface ScriptFeature extends FeatureBase {
   kind: "script";
@@ -197,7 +203,21 @@ export interface ScriptFeature extends FeatureBase {
   code: string;
   params: Record<string, number>;
   at?: Anchor;
+  mode?: ScriptMode;
+  /** Turns of the body about its own middle, in order: degrees counterclockwise looking down the axis. */
+  turns?: { axis: Axis; ang: number }[];
+  /** Where the body is moved to after its turns, in millimetres. */
+  offset?: Vec3;
+  /** Copies in a grid along X and Y, the original counted, growing toward the middle of the part. */
+  grid?: { nx: number; ny: number; dx: number; dy: number };
+  /** Copies evenly around the part's vertical centre line, the original counted. */
+  around?: number;
+  /** Mirrored copies: "x" across the plane X = 0 (left to right), "y" across Y = 0 (front to back). */
+  mirror?: ("x" | "y")[];
 }
+
+/** How a script step meets the part: "add" fuses its body, "cut" removes it, "replace" returns the whole part. */
+export type ScriptMode = "add" | "cut" | "replace";
 
 /**
  * The whole part turned about an axis through the middle of its bounding box,
@@ -393,8 +413,13 @@ export type Command =
    */
   | { type: "part"; op: "open" | "next" | "prev" | "delete" | "list"; n?: number; kind?: "plate" | "lbracket" | "disc" | "stand" }
   | { type: "delete"; target: FeatureTarget }
-  /** `to`: "move that hole here": to a place instead of by a distance (dir and dist are then unused). */
-  | { type: "move"; target: FeatureTarget; dir: "left" | "right" | "up" | "down"; dist: number; to?: Where }
+  /**
+   * "raise" and "lower" move along Z; only an object made by a script can go up or down.
+   * `to`: "move that hole here": to a place instead of by a distance (dir and dist are then unused).
+   */
+  | { type: "move"; target: FeatureTarget; dir: "left" | "right" | "up" | "down" | "raise" | "lower"; dist: number; to?: Where }
+  /** A mirrored copy of an object made by a script, across the middle of the part. */
+  | { type: "mirror"; axis: "x" | "y"; target?: FeatureTarget }
   /**
    * Turn the part itself: with no target, the whole part about `axis` (default Z), as a step of its own;
    * with a target, a slot or pocket spun in place on its face. Degrees counterclockwise, see RotateFeature.
@@ -424,7 +449,7 @@ export type Command =
   /** The part in numbers: steps with their values, faces and edges with indices to aim at. */
   | { type: "scene" }
   /** Add a step made by a replicad script (see ScriptFeature). `where` places `at`. */
-  | { type: "script"; code: string; name?: string; params?: Record<string, number>; where?: Where; aim?: OnIds }
+  | { type: "script"; code: string; name?: string; params?: Record<string, number>; where?: Where; aim?: OnIds; mode?: ScriptMode; step?: number }
   /** Run the design checks (physics and the chosen way of making it) and say what is wrong. */
   | { type: "check"; process?: Process }
   /**

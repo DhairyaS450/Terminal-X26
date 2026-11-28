@@ -14,7 +14,7 @@ const TYPE_LABELS: Record<string, string> = {
   create: "New part", extrude: "Extrude", hole: "Hole", slot: "Slot", pocket: "Pocket", pattern: "Pattern", cpattern: "Circular pattern",
   fillet: "Fillet", chamfer: "Chamfer", kit: "Kit holes", edit: "Edit", resize: "Resize", delete: "Delete", move: "Move",
   undo: "Undo", redo: "Redo", goto: "Go back", reset: "Start over", view: "View", display: "Display", section: "Section",
-  zoom: "Zoom", spin: "Spin", orbit: "Turn view", rotate: "Rotate", inspect: "Measure", material: "Material", kitset: "Kit", export: "Export", select: "Selection", unknown: "Not understood",
+  zoom: "Zoom", spin: "Spin", orbit: "Turn view", rotate: "Rotate", mirror: "Mirror", inspect: "Measure", material: "Material", kitset: "Kit", export: "Export", select: "Selection", unknown: "Not understood",
   check: "Lint", fix: "Auto-Fix", process: "Process", param: "Parameter",
 };
 

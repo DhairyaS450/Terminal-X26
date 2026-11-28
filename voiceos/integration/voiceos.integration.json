@@ -348,7 +348,7 @@
     {
       "name": "pattern_feature",
       "title": "Pattern a feature",
-      "description": "Repeat a hole, slot or pocket in a grid or around a circle in Spoken Parts. Use when the user says \"pattern that hole 4 by 3 at 8 mil spacing\", \"repeat it 5 times 10 apart\", \"array the slot 3 by 2\" or \"pattern that 6 times around the center\". Spacing is millimetres.",
+      "description": "Repeat a hole, slot, pocket or an object made with run_script in a grid or around a circle in Spoken Parts, or mirror an object across the middle of the part. Use when the user says \"pattern that hole 4 by 3 at 8 mil spacing\", \"repeat it 5 times 10 apart\", \"array the slot 3 by 2\", \"pattern that 6 times around the center\", \"put four of those bosses 30 apart\" or \"mirror the gusset to the other side\". Spacing is millimetres. An object's copies belong to the object: they move, turn and change with it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -380,13 +380,22 @@
           },
           "feature": {
             "type": "string",
-            "description": "What to repeat: \"last\" (the most recent hole, slot or pocket; default), \"pointer\" (the one the user is pointing at: \"pattern this\") or the most recent \"hole\", \"slot\" or \"pocket\".",
+            "description": "What to repeat: \"last\" (the most recent step when it is an object, else the most recent hole, slot or pocket; default), \"pointer\" (the one the user is pointing at: \"pattern this\"), \"object\" (the most recent object made with run_script) or the most recent \"hole\", \"slot\" or \"pocket\".",
             "enum": [
               "last",
               "pointer",
+              "object",
               "hole",
               "slot",
               "pocket"
+            ]
+          },
+          "mirror": {
+            "type": "string",
+            "description": "Instead of a pattern: a mirrored copy of an object across the middle of the part. \"x\" mirrors it left to right (across X = 0), \"y\" front to back (across Y = 0). Saying it again takes the copy away. Objects made with run_script only.",
+            "enum": [
+              "x",
+              "y"
             ]
           },
           "step": {
@@ -516,7 +525,7 @@
     {
       "name": "edit_feature",
       "title": "Change a step",
-      "description": "Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says \"make it 10 longer\", \"change the thickness to 5\", \"make that hole M5\", \"change the fillet radius to 3\", \"make step 2 deeper by 1\", \"delete the last one\", \"delete this\", \"get rid of that\", \"make this hole M5\", \"remove the chamfer\" or \"move that hole left 5\". With no number (\"make it thicker\", \"make that hole bigger\", \"a bit shorter\") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.",
+      "description": "Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature or an object made with run_script. Use when the user says \"make it 10 longer\", \"change the thickness to 5\", \"make that hole M5\", \"change the fillet radius to 3\", \"make step 2 deeper by 1\", \"delete the last one\", \"delete this\", \"get rid of that\", \"make this hole M5\", \"remove the chamfer\" or \"move that hole left 5\", \"move the boss 10 right\", \"raise the rib 2\". With no number (\"make it thicker\", \"make that hole bigger\", \"a bit shorter\") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -594,12 +603,14 @@
           },
           "direction": {
             "type": "string",
-            "description": "With \"move\": which way, as seen from above.",
+            "description": "With \"move\": which way, as seen from above (\"up\" is toward the back, \"down\" toward the front). \"raise\" and \"lower\" move an object made with run_script up or down along Z.",
             "enum": [
               "left",
               "right",
               "up",
-              "down"
+              "down",
+              "raise",
+              "lower"
             ]
           },
           "distance": {
@@ -616,7 +627,7 @@
     {
       "name": "rotate_part",
       "title": "Rotate the part",
-      "description": "Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says \"rotate the part 90 degrees\", \"turn it 45 clockwise\", \"rotate it 90 about X\", \"lay it on its side\", \"stand it up on end\", \"rotate the slot 30 degrees\" or \"turn this pocket 90\". To only look from another side, use set_view instead.",
+      "description": "Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; an object made with run_script turned about its own middle; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says \"rotate the part 90 degrees\", \"turn it 45 clockwise\", \"rotate it 90 about X\", \"lay it on its side\", \"stand it up on end\", \"rotate the slot 30 degrees\", \"turn this pocket 90\" or \"rotate the gusset 90\". To only look from another side, use set_view instead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -626,7 +637,7 @@
           },
           "axis": {
             "type": "string",
-            "description": "The axis to turn the whole part about: \"z\" (default; up, so the part turns flat on the ground), \"x\" (along its length: tips it forward or back) or \"y\" (along its width: tips it left or right). Not used for a slot or pocket.",
+            "description": "The axis to turn about: \"z\" (default; up, so it turns flat on the ground), \"x\" (along the length: tips it forward or back) or \"y\" (along the width: tips it left or right). For the whole part or an object; a slot or pocket only turns about z.",
             "enum": [
               "x",
               "y",
@@ -643,18 +654,19 @@
           },
           "feature": {
             "type": "string",
-            "description": "What to turn: \"part\" (the whole part; default), or a slot or pocket spun in place: \"pointer\" (the one the user points at: \"rotate this slot\"), \"last\" (the newest slot or pocket) or the newest \"slot\" or \"pocket\". \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates.",
+            "description": "What to turn: \"part\" (the whole part; default), \"object\" (the newest object made with run_script), \"pointer\" (the object, slot or pocket the user points at: \"rotate this\"), \"last\" (the newest step) or the newest \"slot\" or \"pocket\". \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates.",
             "enum": [
               "part",
               "pointer",
               "last",
               "slot",
-              "pocket"
+              "pocket",
+              "object"
             ]
           },
           "step": {
             "type": "integer",
-            "description": "Or the step number of the slot or pocket to spin in place, as shown in the step list.",
+            "description": "Or the step number of the object, slot or pocket to turn, as shown in the step list.",
             "minimum": 1,
             "maximum": 500
           }
@@ -1117,13 +1129,28 @@
     {
       "name": "run_script",
       "title": "Build with a script",
-      "description": "Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example \"add a gusset to the bracket\", \"put four 6 mm standoffs on it\", \"make a round boss here 10 high\" or \"engrave V2 on the top\".\n\nThe code is the body of a synchronous function (no async, no imports, no network) and must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. In scope: every replicad export by its own name, base (the part so far; a copy the code may change), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size and faces, so read it first to know where the top is.\n\nReplicad, as it works here:\n- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText(\"V2\", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).\n- A drawing becomes a solid on a plane: drawing.sketchOnPlane(\"XY\", z).extrude(h). \"XY\": drawing x is X, y is Y, extrudes up +Z from height z. \"XZ\": x is X, y is Z, extrudes toward -Y. \"YZ\": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way (down into the part from the top). sketchOnPlane(\"XZ\").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.\n- Primitives: makeBox([x0, y0, z0], [x1, y1, z1]), makeCylinder(r, h, [x, y, z], [dx, dy, dz]) (base point, then direction; default up), makeSphere(r).\n- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror(\"YZ\"), .fillet(r, (e) => e.inDirection(\"Z\")), .chamfer(d, (e) => e.inDirection(\"Z\")), .shell(t, (f) => f.inPlane(\"XY\", z)) (hollow, with that face open).\n- Text: emboss with base.fuse(drawText(\"V2\", { fontSize: 8 }).sketchOnPlane(\"XY\", top).extrude(0.8)), engrave with base.cut(drawText(...).sketchOnPlane(\"XY\", top).extrude(-1)).\n- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice (\"This object has been deleted\" means this).\n\nThe step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again. Call look afterwards to check the shape.",
+      "description": "Add an object to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step), or change the code of one made before. Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example \"add a gusset to the bracket\", \"put a 6 mm standoff on it\", \"make a round boss here 10 high\", \"engrave V2 on the top\" or \"make that rib taller and thinner\".\n\nObjects. With mode \"add\" (the default) the code returns only the new body and Spoken Parts fuses it to the part; with mode \"cut\" it returns a body to cut away; mode \"replace\" returns the whole part (for a new part of any shape). An add or cut object stays its own thing: the user can point at it (\"this\"), get_part_state lists it under objects, edit_feature moves it (direction left, right, up, down, raise, lower) and changes its params, rotate_part turns it, pattern_feature repeats or mirrors it, and history undoes each change. So make one object per thing, and place it where it belongs in the code itself.\n\nIterate. To change an object's shape, call run_script again with step set to its step number and the new code: it is rebuilt in place and keeps its moves, turns, copies and later steps. Do not add a second object on top of a wrong one. Call look after every change and fix what is off.\n\nThe code is the body of a synchronous function (no async, no imports, no network) ending in return. In scope: every replicad export by its own name, base (the part so far, to measure; null when there is none), params (the numbers given below, by name), at (null, or { point, normal } of the spot given by where), and fuseAll and cutAll (below). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size, so read it first to know where the top is.\n\nReplicad, as it works here:\n- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText(\"V2\", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).\n- A drawing becomes a solid on a plane: drawing.sketchOnPlane(\"XY\", z).extrude(h). \"XY\": drawing x is X, y is Y, extrudes up +Z from height z. \"XZ\": x is X, y is Z, extrudes toward -Y. \"YZ\": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way. sketchOnPlane(\"XZ\").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.\n- Primitives: makeBox([x0, y0, z0], [x1, y1, z1]), makeCylinder(r, h, [x, y, z], [dx, dy, dz]) (base point, then direction; default up), makeSphere(r).\n- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror(\"YZ\"), .fillet(r, (e) => e.inDirection(\"Z\")), .chamfer(d, (e) => e.inDirection(\"Z\")), .shell(t, (f) => f.inPlane(\"XY\", z)) (hollow, with that face open).\n- Examples (mode add unless said): a boss, return drawCircle(params.r).sketchOnPlane(\"XY\", top).extrude(params.h); a rib standing on the top along X, return drawRectangle(params.len, params.h).translate(0, top + params.h / 2).sketchOnPlane(\"XZ\").extrude(params.t).translate(0, params.t / 2, 0); embossed text, return drawText(\"V2\", { fontSize: 8 }).sketchOnPlane(\"XY\", top).extrude(0.8); engraved text (mode cut), return drawText(\"V2\", { fontSize: 8 }).sketchOnPlane(\"XY\", top).extrude(-1).\n- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice (\"This object has been deleted\" means this).\n- Speed: a rebuild that runs past 20 seconds is stopped and nothing changes. Never fuse one piece at a time in a loop (s = s.fuse(piece)): each fuse redoes the whole growing shape. Push the pieces into an array and return fuseAll(pieces) (one pass, several times faster); cutAll(body, cutters) cuts many at once. Both free what they are given. For many identical things (posts, rods, ribs), make one as an object and repeat it with pattern_feature. Keep piece counts in the tens, not hundreds.\n\nPut the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "code": {
             "type": "string",
-            "description": "The function body, ending in return. Example: const rib = drawRectangle(params.len, params.thick).sketchOnPlane(\"XZ\").extrude(-params.height).translate(0, 0, params.base_z); return base.fuse(rib);"
+            "description": "The function body, ending in return. With mode add or cut, return only the new body, e.g. return drawCircle(params.r).sketchOnPlane(\"XY\", 4).extrude(params.h);"
+          },
+          "mode": {
+            "type": "string",
+            "description": "\"add\" (default): the code returns a body that is fused to the part, as an object. \"cut\": a body cut away from the part, as an object. \"replace\": the code returns the whole part (base.fuse(...), or a new shape), and is not an object. With step, leave out to keep the mode the step has.",
+            "enum": [
+              "add",
+              "cut",
+              "replace"
+            ]
+          },
+          "step": {
+            "type": "integer",
+            "description": "To change an object or script made before: its step number. Its code is replaced and it is rebuilt in place, keeping its moves, turns and copies. name and params are kept unless given. Leave out to add a new step.",
+            "minimum": 1,
+            "maximum": 500
           },
           "name": {
             "type": "string",

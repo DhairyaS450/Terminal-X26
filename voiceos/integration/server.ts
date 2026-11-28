@@ -1,5 +1,5 @@
 // GENERATED FILE: do not edit.
-// source-hash: 553b381d8f6f
+// source-hash: 0395accaf427
 // source-files: src/core/describe.ts;src/core/dfm.ts;src/core/linter.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/stand.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts;voiceos/src/turnlog.ts
 // Built by voiceos/build.mjs from voiceos/src/server.ts. Change the source, then run "node voiceos/build.mjs".
 // Plain JavaScript with every dependency inlined, in a .ts file because that is what VoiceOS runs: bun server.ts
@@ -38601,6 +38601,7 @@ function parseOnce(raw) {
 
 // src/core/protocol.ts
 var DEFAULT_PORT = 4517;
+var BUILD_LIMIT_S = 20;
 var PROTOCOL = 3;
 var HUB_HEADER = "x-spoken-parts";
 
@@ -38638,7 +38639,7 @@ var POINTED = { by: "pointer" };
 var STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script", "rotate"];
 var AXES = ["x", "y", "z"];
 var ORBIT_DIRS = ["left", "right", "up", "down"];
-var ROTATE_TARGETS = ["part", "pointer", "last", "slot", "pocket"];
+var ROTATE_TARGETS = ["part", "pointer", "last", "slot", "pocket", "object"];
 var KIT_KEYS = KITS.map((k) => k.key);
 var MATERIAL_KEYS = MATERIALS.map((m) => m.key);
 var SCREW_SIZES = Object.keys(METRIC);
@@ -38733,7 +38734,7 @@ var TOOLS = [
   {
     name: "pattern_feature",
     title: "Pattern a feature",
-    description: 'Repeat a hole, slot or pocket in a grid or around a circle in Spoken Parts. Use when the user says "pattern that hole 4 by 3 at 8 mil spacing", "repeat it 5 times 10 apart", "array the slot 3 by 2" or "pattern that 6 times around the center". Spacing is millimetres.',
+    description: `Repeat a hole, slot, pocket or an object made with run_script in a grid or around a circle in Spoken Parts, or mirror an object across the middle of the part. Use when the user says "pattern that hole 4 by 3 at 8 mil spacing", "repeat it 5 times 10 apart", "array the slot 3 by 2", "pattern that 6 times around the center", "put four of those bosses 30 apart" or "mirror the gusset to the other side". Spacing is millimetres. An object's copies belong to the object: they move, turn and change with it.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -38743,9 +38744,10 @@ var TOOLS = [
         spacing_y: num2("Distance between copies along Y, in millimetres, when it differs from spacing_x."),
         circular_count: int2("For a circular pattern: how many copies around the centre of the part. Leave out for a grid.", 2, 100),
         feature: str(
-          'What to repeat: "last" (the most recent hole, slot or pocket; default), "pointer" (the one the user is pointing at: "pattern this") or the most recent "hole", "slot" or "pocket".',
-          ["last", "pointer", "hole", "slot", "pocket"]
+          'What to repeat: "last" (the most recent step when it is an object, else the most recent hole, slot or pocket; default), "pointer" (the one the user is pointing at: "pattern this"), "object" (the most recent object made with run_script) or the most recent "hole", "slot" or "pocket".',
+          ["last", "pointer", "object", "hole", "slot", "pocket"]
         ),
+        mirror: str('Instead of a pattern: a mirrored copy of an object across the middle of the part. "x" mirrors it left to right (across X = 0), "y" front to back (across Y = 0). Saying it again takes the copy away. Objects made with run_script only.', ["x", "y"]),
         step: int2("Or the step number of the feature to repeat, as shown in the step list.", 1, 500)
       }
     }
@@ -38790,7 +38792,7 @@ var TOOLS = [
   {
     name: "edit_feature",
     title: "Change a step",
-    description: 'Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature. Use when the user says "make it 10 longer", "change the thickness to 5", "make that hole M5", "change the fillet radius to 3", "make step 2 deeper by 1", "delete the last one", "delete this", "get rid of that", "make this hole M5", "remove the chamfer" or "move that hole left 5". With no number ("make it thicker", "make that hole bigger", "a bit shorter") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.',
+    description: 'Change something already on the part in Spoken Parts: edit a number of an earlier step, resize the base, delete a step or move a feature or an object made with run_script. Use when the user says "make it 10 longer", "change the thickness to 5", "make that hole M5", "change the fillet radius to 3", "make step 2 deeper by 1", "delete the last one", "delete this", "get rid of that", "make this hole M5", "remove the chamfer" or "move that hole left 5", "move the boss 10 right", "raise the rib 2". With no number ("make it thicker", "make that hole bigger", "a bit shorter") send bigger true or false and no value: the app picks a sensible step and says the new size. Numbers are millimetres.',
     inputSchema: {
       type: "object",
       properties: {
@@ -38810,7 +38812,7 @@ var TOOLS = [
         screw_size: str('With "change" on a hole: the new screw size, e.g. "M5".'),
         script_param: str('With "change" on a script step: the name of one of its params, as get_part_state lists them (for example "rib_height"). Give the step number too.'),
         dimension: str('With "resize": which base dimension. Longer or shorter is "length", wider or narrower is "width", thicker or thinner is "thickness", taller is "height".', DIMENSIONS),
-        direction: str('With "move": which way, as seen from above.', ["left", "right", "up", "down"]),
+        direction: str('With "move": which way, as seen from above ("up" is toward the back, "down" toward the front). "raise" and "lower" move an object made with run_script up or down along Z.', ["left", "right", "up", "down", "raise", "lower"]),
         distance: num2('With "move": how far, in millimetres.'),
         bigger: bool('With "change" or "resize" when the user gave no number: true for bigger, longer, wider, thicker, taller or deeper ("make it thicker"); false for smaller, shorter, narrower or thinner. Leave out value and delta then.')
       }
@@ -38819,15 +38821,15 @@ var TOOLS = [
   {
     name: "rotate_part",
     title: "Rotate the part",
-    description: 'Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says "rotate the part 90 degrees", "turn it 45 clockwise", "rotate it 90 about X", "lay it on its side", "stand it up on end", "rotate the slot 30 degrees" or "turn this pocket 90". To only look from another side, use set_view instead.',
+    description: 'Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; an object made with run_script turned about its own middle; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says "rotate the part 90 degrees", "turn it 45 clockwise", "rotate it 90 about X", "lay it on its side", "stand it up on end", "rotate the slot 30 degrees", "turn this pocket 90" or "rotate the gusset 90". To only look from another side, use set_view instead.',
     inputSchema: {
       type: "object",
       properties: {
         degrees: num2('How far to turn, in degrees. Positive is counterclockwise looking down the axis from its positive end (from above, for Z); negative, or direction "clockwise", turns the other way. "Lay it on its side" is 90 about X; "stand it up on end" is 90 about Y.'),
-        axis: str('The axis to turn the whole part about: "z" (default; up, so the part turns flat on the ground), "x" (along its length: tips it forward or back) or "y" (along its width: tips it left or right). Not used for a slot or pocket.', AXES),
+        axis: str('The axis to turn about: "z" (default; up, so it turns flat on the ground), "x" (along the length: tips it forward or back) or "y" (along the width: tips it left or right). For the whole part or an object; a slot or pocket only turns about z.', AXES),
         direction: str('"counterclockwise" (default) or "clockwise", looking down the axis from its positive end. Leave out when degrees already carries the sign.', ["counterclockwise", "clockwise"]),
-        feature: str(`What to turn: "part" (the whole part; default), or a slot or pocket spun in place: "pointer" (the one the user points at: "rotate this slot"), "last" (the newest slot or pocket) or the newest "slot" or "pocket". ${POINTER}`, ROTATE_TARGETS),
-        step: int2("Or the step number of the slot or pocket to spin in place, as shown in the step list.", 1, 500)
+        feature: str(`What to turn: "part" (the whole part; default), "object" (the newest object made with run_script), "pointer" (the object, slot or pocket the user points at: "rotate this"), "last" (the newest step) or the newest "slot" or "pocket". ${POINTER}`, ROTATE_TARGETS),
+        step: int2("Or the step number of the object, slot or pocket to turn, as shown in the step list.", 1, 500)
       },
       required: ["degrees"]
     }
@@ -39027,24 +39029,31 @@ var TOOLS = [
     name: "run_script",
     title: "Build with a script",
     description: [
-      'Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example "add a gusset to the bracket", "put four 6 mm standoffs on it", "make a round boss here 10 high" or "engrave V2 on the top".',
+      'Add an object to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step), or change the code of one made before. Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example "add a gusset to the bracket", "put a 6 mm standoff on it", "make a round boss here 10 high", "engrave V2 on the top" or "make that rib taller and thinner".',
       "",
-      "The code is the body of a synchronous function (no async, no imports, no network) and must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. In scope: every replicad export by its own name, base (the part so far; a copy the code may change), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size and faces, so read it first to know where the top is.",
+      'Objects. With mode "add" (the default) the code returns only the new body and Spoken Parts fuses it to the part; with mode "cut" it returns a body to cut away; mode "replace" returns the whole part (for a new part of any shape). An add or cut object stays its own thing: the user can point at it ("this"), get_part_state lists it under objects, edit_feature moves it (direction left, right, up, down, raise, lower) and changes its params, rotate_part turns it, pattern_feature repeats or mirrors it, and history undoes each change. So make one object per thing, and place it where it belongs in the code itself.',
+      "",
+      "Iterate. To change an object's shape, call run_script again with step set to its step number and the new code: it is rebuilt in place and keeps its moves, turns, copies and later steps. Do not add a second object on top of a wrong one. Call look after every change and fix what is off.",
+      "",
+      "The code is the body of a synchronous function (no async, no imports, no network) ending in return. In scope: every replicad export by its own name, base (the part so far, to measure; null when there is none), params (the numbers given below, by name), at (null, or { point, normal } of the spot given by where), and fuseAll and cutAll (below). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size, so read it first to know where the top is.",
       "",
       "Replicad, as it works here:",
       '- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText("V2", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).',
-      '- A drawing becomes a solid on a plane: drawing.sketchOnPlane("XY", z).extrude(h). "XY": drawing x is X, y is Y, extrudes up +Z from height z. "XZ": x is X, y is Z, extrudes toward -Y. "YZ": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way (down into the part from the top). sketchOnPlane("XZ").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.',
+      '- A drawing becomes a solid on a plane: drawing.sketchOnPlane("XY", z).extrude(h). "XY": drawing x is X, y is Y, extrudes up +Z from height z. "XZ": x is X, y is Z, extrudes toward -Y. "YZ": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way. sketchOnPlane("XZ").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.',
       "- Primitives: makeBox([x0, y0, z0], [x1, y1, z1]), makeCylinder(r, h, [x, y, z], [dx, dy, dz]) (base point, then direction; default up), makeSphere(r).",
       '- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror("YZ"), .fillet(r, (e) => e.inDirection("Z")), .chamfer(d, (e) => e.inDirection("Z")), .shell(t, (f) => f.inPlane("XY", z)) (hollow, with that face open).',
-      '- Text: emboss with base.fuse(drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(0.8)), engrave with base.cut(drawText(...).sketchOnPlane("XY", top).extrude(-1)).',
+      '- Examples (mode add unless said): a boss, return drawCircle(params.r).sketchOnPlane("XY", top).extrude(params.h); a rib standing on the top along X, return drawRectangle(params.len, params.h).translate(0, top + params.h / 2).sketchOnPlane("XZ").extrude(params.t).translate(0, params.t / 2, 0); embossed text, return drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(0.8); engraved text (mode cut), return drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(-1).',
       '- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice ("This object has been deleted" means this).',
+      "- Speed: a rebuild that runs past 20 seconds is stopped and nothing changes. Never fuse one piece at a time in a loop (s = s.fuse(piece)): each fuse redoes the whole growing shape. Push the pieces into an array and return fuseAll(pieces) (one pass, several times faster); cutAll(body, cutters) cuts many at once. Both free what they are given. For many identical things (posts, rods, ribs), make one as an object and repeat it with pattern_feature. Keep piece counts in the tens, not hundreds.",
       "",
-      "The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again. Call look afterwards to check the shape."
+      "Put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again."
     ].join("\n"),
     inputSchema: {
       type: "object",
       properties: {
-        code: str('The function body, ending in return. Example: const rib = drawRectangle(params.len, params.thick).sketchOnPlane("XZ").extrude(-params.height).translate(0, 0, params.base_z); return base.fuse(rib);'),
+        code: str('The function body, ending in return. With mode add or cut, return only the new body, e.g. return drawCircle(params.r).sketchOnPlane("XY", 4).extrude(params.h);'),
+        mode: str('"add" (default): the code returns a body that is fused to the part, as an object. "cut": a body cut away from the part, as an object. "replace": the code returns the whole part (base.fuse(...), or a new shape), and is not an object. With step, leave out to keep the mode the step has.', ["add", "cut", "replace"]),
+        step: int2("To change an object or script made before: its step number. Its code is replaced and it is rebuilt in place, keeping its moves, turns and copies. name and params are kept unless given. Leave out to add a new step.", 1, 500),
         name: str('A short name for the step, shown in the step list, e.g. "gusset" or "standoffs".'),
         params: str('The numbers the code reads from params, as a JSON object of numbers, e.g. {"len": 30, "height": 12}. They can be changed later with edit_feature (script_param), and the step reruns.'),
         where: str(`Optional: the spot passed to the code as at. "pointer" (what the user points at), "center" of the part's main face, or "xy" (with x and y). Leave out when the code places everything itself. ${POINTER}`, ["pointer", "center", "xy"]),
@@ -39199,17 +39208,18 @@ var SYNONYMS = {
   "add_hole.fit": { tapped: "tap", threaded: "tap", thread: "tap", tight: "close", snug: "close", normal: "clearance", loose: "clearance", free: "clearance", through: "clearance" },
   "add_cutout.kind": { "cut out": "cutout", window: "cutout", opening: "cutout", hole: "cutout", recess: "pocket", notch: "pocket", rectangle: "pocket", rectangular: "pocket", "rounded slot": "slot", oblong: "slot" },
   "add_cutout.where": { here: "pointer", this: "pointer", there: "pointer", cursor: "pointer", centre: "center", middle: "center", centered: "center", coordinates: "xy", position: "xy" },
-  "pattern_feature.feature": { that: "last", it: "last", previous: "last", this: "pointer", these: "pointer", here: "pointer", selected: "pointer", holes: "hole", slots: "slot", pockets: "pocket", cutout: "pocket", window: "pocket" },
+  "pattern_feature.mirror": { "left right": "x", "left to right": "x", sideways: "x", across: "x", "front back": "y", "front to back": "y", "x axis": "x", "y axis": "y" },
+  "pattern_feature.feature": { script: "object", objects: "object", body: "object", boss: "object", bosses: "object", rib: "object", gusset: "object", that: "last", it: "last", previous: "last", this: "pointer", these: "pointer", here: "pointer", selected: "pointer", holes: "hole", slots: "slot", pockets: "pocket", cutout: "pocket", window: "pocket" },
   "round_edges.kind": { round: "fillet", rounded: "fillet", radius: "fillet", filet: "fillet", "fill it": "fillet", bevel: "chamfer", break: "chamfer", chamber: "chamfer" },
   "round_edges.edges": { these: "pointer", this: "pointer", selected: "pointer", selection: "pointer", here: "pointer", corners: "vertical", corner: "vertical", "the corners": "vertical", "vertical edges": "vertical", sides: "vertical", everything: "all", every: "all", "all edges": "all", hole: "holes", "hole edges": "holes", "top edges": "top", "bottom edges": "bottom", outer: "outline", "outer edges": "outline", "outside edges": "outline", outside: "outline", perimeter: "outline", "outer corners": "vertical" },
   "add_kit_holes.what": { kit: "grid", "hole grid": "grid", "kit holes": "grid", "kit grid": "grid", pattern: "grid", "hole pattern": "grid", "nema 17": "nema17", "nema-17": "nema17", "nema 23": "nema23", stepper: "nema17", motor: "nema17", "motor mount": "nema17" },
   "add_kit_holes.where": { here: "pointer", this: "pointer", there: "pointer", cursor: "pointer", centre: "center", middle: "center", centered: "center", coordinates: "xy", position: "xy" },
   "add_kit_holes.face": { this: "pointer", that: "pointer", here: "pointer", selected: "pointer", cursor: "pointer", rear: "back", underside: "bottom", upper: "top" },
   "edit_feature.action": { edit: "change", set: "change", update: "change", modify: "change", adjust: "change", make: "change", remove: "delete", erase: "delete", "get rid of": "delete", "get rid": "delete", lose: "delete", drop: "delete", shift: "move", nudge: "move", scale: "resize", size: "resize", grow: "resize", shrink: "resize" },
-  "edit_feature.feature": { that: "last", it: "last", previous: "last", this: "pointer", these: "pointer", here: "pointer", selected: "pointer", selection: "pointer", cursor: "pointer", holes: "hole", slots: "slot", pockets: "pocket", cutout: "pocket", fillets: "fillet", round: "fillet", chamfers: "chamfer", bevel: "chamfer", patterns: "pattern", array: "pattern", cut: "extrude", extrusion: "extrude", "kit grid": "grid", "kit holes": "grid" },
+  "edit_feature.feature": { object: "script", objects: "script", body: "script", that: "last", it: "last", previous: "last", this: "pointer", these: "pointer", here: "pointer", selected: "pointer", selection: "pointer", cursor: "pointer", holes: "hole", slots: "slot", pockets: "pocket", cutout: "pocket", fillets: "fillet", round: "fillet", chamfers: "chamfer", bevel: "chamfer", patterns: "pattern", array: "pattern", cut: "extrude", extrusion: "extrude", "kit grid": "grid", "kit holes": "grid" },
   "edit_feature.parameter": { dia: "diameter", rad: "radius", number: "count", copies: "count", offset: "inset", deep: "depth", deeper: "depth", shallower: "depth", long: "length", wide: "width", tall: "height", gap: "spacing", pitch: "spacing", bigger: "size", larger: "size", smaller: "size" },
   "edit_feature.dimension": { long: "length", longer: "length", shorter: "length", x: "length", wide: "width", wider: "width", narrower: "width", y: "width", depth: "width", thick: "thickness", thicker: "thickness", thinner: "thickness", z: "thickness", tall: "height", taller: "height", higher: "height", shorter_height: "height" },
-  "edit_feature.direction": { west: "left", east: "right", north: "up", forward: "up", south: "down", back: "down", backward: "down", backwards: "down" },
+  "edit_feature.direction": { west: "left", east: "right", north: "up", forward: "up", south: "down", back: "down", backward: "down", backwards: "down", higher: "raise", lift: "raise", upward: "raise", lower_down: "lower", sink: "lower", downward: "lower" },
   "history.action": { back: "undo", "undo last": "undo", "step back": "undo", goto: "go_to_step", "go to": "go_to_step", "go to step": "go_to_step", rollback: "go_to_step", before: "go_before", "go back before": "go_before", reset: "start_over", clear: "start_over", restart: "start_over", "start again": "start_over", new: "start_over" },
   "history.kind": { holes: "hole", round: "fillet", fillets: "fillet", bevel: "chamfer", chamfers: "chamfer", cut: "extrude", cutout: "pocket", array: "pattern", "kit grid": "grid" },
   "set_view.view": { isometric: "iso", home: "iso", "3d": "iso", default: "iso", perspective: "iso", plan: "top", above: "top", underside: "bottom", below: "bottom", rear: "back", side: "right", "flip over": "flip", "other side": "flip", "zoom to fit": "fit", all: "fit", reset: "fit", whole: "fit" },
@@ -39217,9 +39227,10 @@ var SYNONYMS = {
   "set_view.section": { true: "on", false: "off", show: "on", hide: "off", yes: "on", no: "off", open: "on", close: "off" },
   "set_view.zoom": { closer: "in", nearer: "in", further: "out", away: "out" },
   "set_view.rotate": { anticlockwise: "left", counterclockwise: "left", clockwise: "right", ccw: "left", cw: "right", "tilt up": "up", "tilt down": "down", above: "down", below: "up" },
+  "run_script.mode": { fuse: "add", join: "add", union: "add", boss: "add", object: "add", body: "add", subtract: "cut", remove: "cut", engrave: "cut", pocket: "cut", whole: "replace", "whole part": "replace", part: "replace", new: "replace" },
   "rotate_part.axis": { "x axis": "x", "y axis": "y", "z axis": "z", vertical: "z", flat: "z", length: "x", lengthwise: "x", width: "y", widthwise: "y" },
   "rotate_part.direction": { ccw: "counterclockwise", anticlockwise: "counterclockwise", "anti clockwise": "counterclockwise", "counter clockwise": "counterclockwise", cw: "clockwise" },
-  "rotate_part.feature": { whole: "part", "whole part": "part", it: "part", model: "part", plate: "part", bracket: "part", disc: "part", everything: "part", this: "pointer", that: "last", here: "pointer", selected: "pointer", cutout: "pocket", window: "pocket", slots: "slot", pockets: "pocket" },
+  "rotate_part.feature": { script: "object", body: "object", boss: "object", rib: "object", gusset: "object", whole: "part", "whole part": "part", it: "part", model: "part", plate: "part", bracket: "part", disc: "part", everything: "part", this: "pointer", that: "last", here: "pointer", selected: "pointer", cutout: "pocket", window: "pocket", slots: "slot", pockets: "pocket" },
   "set_view.spin": { true: "on", false: "off", start: "on", stop: "off", yes: "on", no: "off" },
   "lint_for_process.process": LINT_SYNONYMS,
   "auto_fix_for_process.process": LINT_SYNONYMS,
@@ -39437,13 +39448,15 @@ var MAPPERS = {
   },
   pattern_feature(a) {
     const step = readInt(a, "step", 1, 500);
-    const feature = readEnum(a, "feature", ["last", "pointer", "hole", "slot", "pocket"], synonymsFor("pattern_feature", "feature"));
-    const target = step !== void 0 ? { by: "step", step } : feature === "pointer" ? POINTED : feature && feature !== "last" ? { by: "kind", kind: feature } : void 0;
+    const feature = readEnum(a, "feature", ["last", "pointer", "object", "hole", "slot", "pocket"], synonymsFor("pattern_feature", "feature"));
+    const target = step !== void 0 ? { by: "step", step } : feature === "pointer" ? POINTED : feature === "object" ? { by: "kind", kind: "script" } : feature && feature !== "last" ? { by: "kind", kind: feature } : void 0;
+    const mirror = readEnum(a, "mirror", ["x", "y"], synonymsFor("pattern_feature", "mirror"));
+    if (mirror) return commands(compact({ type: "mirror", axis: mirror, target }));
     const around = readInt(a, "circular_count", 2, 100);
     if (around !== void 0) return commands(compact({ type: "cpattern", n: around, target }));
     const nx = readInt(a, "count_x", 1, 100) ?? 1;
     const ny = readInt(a, "count_y", 1, 100) ?? 1;
-    if (nx * ny < 2) fail("A pattern needs at least two copies: give count_x, count_y or circular_count.");
+    if (nx * ny < 2) fail("A pattern needs at least two copies: give count_x, count_y or circular_count, or mirror.");
     const sx = positive(a, "spacing_x");
     const sy = positive(a, "spacing_y");
     return commands(compact({ type: "pattern", nx, ny, dx: sx ?? sy, dy: sy ?? sx, target }));
@@ -39503,7 +39516,7 @@ var MAPPERS = {
     const target = readTarget(a, { by: "last" }) ?? { by: "last" };
     if (action === "delete") return commands({ type: "delete", target });
     if (action === "move") {
-      const dir2 = needEnum(a, "direction", ["left", "right", "up", "down"], synonymsFor("edit_feature", "direction"));
+      const dir2 = needEnum(a, "direction", ["left", "right", "up", "down", "raise", "lower"], synonymsFor("edit_feature", "direction"));
       const dist = needNumber(a, "distance", "move needs a distance in millimetres.");
       if (dist === 0) fail("distance must not be zero.");
       return commands({ type: "move", target, dir: dir2, dist: Math.abs(dist) });
@@ -39537,12 +39550,10 @@ var MAPPERS = {
     if (step !== void 0) target = { by: "step", step };
     else if (feature === "pointer") target = POINTED;
     else if (feature === "slot" || feature === "pocket") target = { by: "kind", kind: feature };
+    else if (feature === "object") target = { by: "kind", kind: "script" };
     else if (feature === "last") target = { by: "last" };
-    if (target) {
-      if (has2(a, "axis")) fail("A slot or pocket only spins in place on its face: leave out axis, or set feature to part to turn the whole part.");
-      return commands({ type: "rotate", deg, target });
-    }
     const axis = readEnum(a, "axis", AXES, synonymsFor("rotate_part", "axis"));
+    if (target) return commands(compact({ type: "rotate", deg, target, axis }));
     return commands(compact({ type: "rotate", deg, axis }));
   },
   history(a) {
@@ -39652,7 +39663,9 @@ var MAPPERS = {
     const aim = readAim(a);
     const where = aim && !has2(a, "x") ? { at: "pointer" } : has2(a, "where") || has2(a, "x") ? readWhere(a, ["pointer", "center", "xy"], "run_script") : void 0;
     const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 40) : void 0;
-    return commands(compact({ type: "script", code, name, params, where, aim }));
+    const step = readInt(a, "step", 1, 500);
+    const mode = readEnum(a, "mode", ["add", "cut", "replace"], synonymsFor("run_script", "mode")) ?? (step === void 0 ? "add" : void 0);
+    return commands(compact({ type: "script", code, name, params, where, aim, mode, step }));
   },
   open_app() {
     return { kind: "open" };
@@ -39696,6 +39709,7 @@ var LEAD_FIELDS = {
   part: ["op", "n"],
   move: ["dir", "dist"],
   rotate: ["deg", "axis"],
+  mirror: ["axis"],
   orbit: ["dir", "deg"],
   undo: ["n"],
   redo: ["n"],
@@ -39755,6 +39769,10 @@ function describeRequest(commands2) {
         return "the move";
       case "rotate":
         return c.target ? "the turn" : `a ${n(Math.abs(c.deg))}\xB0 turn of the part`;
+      case "mirror":
+        return "the mirror";
+      case "script":
+        return c.step ? `new code for step ${c.step}` : "the script";
       case "inspect":
         return c.q === "wall" ? "the wall check" : "the measurement";
       case "check":
@@ -40389,6 +40407,7 @@ var TYPE_LABELS = {
   spin: "Spin",
   orbit: "Turn view",
   rotate: "Rotate",
+  mirror: "Mirror",
   inspect: "Measure",
   material: "Material",
   kitset: "Kit",
@@ -40542,7 +40561,7 @@ function hubUrl() {
 function projectRoot() {
   const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return true ? "C:\\Coding\\spoken-parts" : "";
+  return true ? "C:\\Users\\GRAPE\\coding\\Terminal-X26\\.claude\\worktrees\\ai-natural-language-commands-14c3e5" : "";
 }
 function howToStart(root) {
   const folder = root?.trim() || projectRoot();
@@ -40858,7 +40877,7 @@ function rawToolCall(message) {
 
 // voiceos/src/server.ts
 var VERSION = true ? "0.1.0" : "0.0.0";
-var BUILD = true ? "553b381d8f6f" : "unbundled";
+var BUILD = true ? "0395accaf427" : "unbundled";
 function log(line) {
   console.error(`[spoken-parts] ${line}`);
 }
@@ -40981,7 +41000,7 @@ async function runTool(tool, args) {
       return failure2("The Spoken Parts tab is hidden. Bring it to the front, then say that again.");
     }
     const request = plan.kind === "commands" ? { commands: plan.commands } : heard?.commands ? { text: plan.text, commands: heard.commands } : { text: plan.text };
-    const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: 2e4 }, 24e3);
+    const res = await hubExec({ source: "agent", ...request, usePointerMark: true, timeoutMs: (BUILD_LIMIT_S + 6) * 1e3 }, (BUILD_LIMIT_S + 10) * 1e3);
     if (!res.ok) {
       log(`${tool.name} ${ms(t0)}ms transport ${res.error ?? "error"}`);
       return failure2(transportMessage(res, status.url || hubUrl()));

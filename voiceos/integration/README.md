@@ -11,7 +11,7 @@ It is generated. Do not edit these files; change `voiceos/src` or
 
 1. In the Spoken Parts project run `npm install`, then `npm run build`.
 2. In VoiceOS open Settings, Agent Mode, Integrations, and choose **Install from folder**.
-3. Pick this folder: `C:\Coding\spoken-parts\voiceos\integration`
+3. Pick this folder: `C:\Users\GRAPE\coding\Terminal-X26\.claude\worktrees\ai-natural-language-commands-14c3e5\voiceos\integration`
 
 VoiceOS runs `bun server.ts` here. The server talks to the Spoken Parts hub on
 this computer (port 4517, or the SPOKEN_PARTS_PORT environment variable). Only

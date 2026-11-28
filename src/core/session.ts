@@ -13,10 +13,11 @@ import { STAND_DEFAULTS, standProblem } from "./stand";
 import { add, cross, dist, dot, edgeInClass, faceAxes, mul, relOf, sub } from "./geom";
 import { num } from "./numbers";
 import type { PartsList, SavedState, SessionApi } from "./protocol";
+import { BUILD_LIMIT_S, KERNEL_TIMEOUT } from "./protocol";
 import { counterbore, countersink, findKit, findMaterial, holeDiameter, KITS, MATERIALS, metricSpec, MOTOR_MOUNTS, nextMetric } from "./standards";
 import type {
   Anchor, BaseDim, Command, DesignIssue, EdgeClass, EdgeSel, EdgeTarget, ExecResult, ExportedFile, FaceMeta, FaceRef, FaceTarget, Feature,
-  FeatureKind, FeatureTarget, GlanceBlock, HoleFeature, Kernel, OnIds, PartGeometry, PatternFeature, PocketFeature, PointerContext, Process, SlotFeature, StandFeature, StepStatus, UiEffect, Vec3, Where,
+  FeatureKind, FeatureTarget, GlanceBlock, HoleFeature, Kernel, OnIds, PartGeometry, PatternFeature, PocketFeature, PointerContext, Process, ScriptFeature, SlotFeature, StandFeature, StepStatus, UiEffect, Vec3, Where,
 } from "./types";
 import { NO_POINTER } from "./types";
 
@@ -24,6 +25,9 @@ import { NO_POINTER } from "./types";
 class Oops extends Error {}
 
 const BASE: FeatureKind[] = ["plate", "lbracket", "disc", "stand"];
+/** A script step whose body the kernel places and copies: an object that can be moved, turned and repeated. */
+const isObject = (f: Feature | undefined): f is ScriptFeature => f?.kind === "script" && (f.mode === "add" || f.mode === "cut");
+const REPLACE_HINT = (n: number) => `Step ${n} is a script that returns the whole part, so it cannot be moved, turned or repeated on its own. Rewrite it as an object: run_script with step ${n}, mode "add" and code that returns only the new body.`;
 const CUTTABLE: FeatureKind[] = ["hole", "slot", "pocket"];
 const FACE_DIR: Record<Exclude<FaceTarget, "pointer">, Vec3> = {
   top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0],
@@ -223,9 +227,18 @@ export class Session implements SessionApi {
       const aim = "aim" in cmd ? cmd.aim : undefined;
       return await this.dispatch(cmd, aim ? this.aimed(aim) : (ptr ?? NO_POINTER));
     } catch (e) {
-      // Anything that is not one of our own sentences is kernel or program text: never read that to a person.
-      const say = e instanceof Oops ? e.message : "That did not work, and nothing changed. Try a smaller size or say it another way.";
-      return { ok: false, type: cmd.type, say, changed: false };
+      if (e instanceof Oops) return { ok: false, type: cmd.type, say: e.message, changed: false };
+      const message = e instanceof Error ? e.message : String(e);
+      if (message === KERNEL_TIMEOUT) {
+        // A script is the usual way to run past the limit, and the agent that wrote it can make it faster.
+        const say =
+          cmd.type === "script"
+            ? `The script took more than ${BUILD_LIMIT_S} seconds, so it was stopped and nothing changed. Do not fuse one piece at a time in a loop: push the pieces into an array and return fuseAll(pieces) (cutAll(body, cutters) to cut), or make one piece as an object and repeat it with pattern_feature. Fewer, simpler pieces help too.`
+            : KERNEL_TIMEOUT;
+        return { ok: false, type: cmd.type, say, changed: false };
+      }
+      // Program or kernel text is never read to a person, but the agent gets it, to work out what to do.
+      return { ok: false, type: cmd.type, say: "That did not work, and nothing changed. Try a smaller size or say it another way.", changed: false, data: { error: message.slice(0, 300) } };
     }
   }
 
@@ -824,6 +837,8 @@ export class Session implements SessionApi {
         return this.move(cmd, ptr);
       case "rotate":
         return this.rotate(cmd, ptr);
+      case "mirror":
+        return this.mirror(cmd, ptr);
       case "undo":
         return this.undo(Math.max(1, cmd.n ?? 1));
       case "redo":
@@ -983,10 +998,30 @@ export class Session implements SessionApi {
     }
     let at: Anchor | undefined;
     if (cmd.where) at = this.anchor(cmd.where.at === "corners" ? { at: "pointer" } : cmd.where, ptr, "script", undefined, 0).anchor;
-    const f: Feature = { id: this.id(), kind: "script", name, code, params, ...(at ? { at } : {}) };
+    const sizeOf = (g: PartGeometry | null) => (g ? ` The part is now ${mm(g.max[0] - g.min[0])} × ${mm(g.max[1] - g.min[1])} × ${mm(g.max[2] - g.min[2])} mm.` : "");
+    if (cmd.step !== undefined) {
+      // New code for a script step that is already there: its place, copies and later steps stay.
+      const old = this.features[cmd.step - 1];
+      if (!old) throw new Oops(`There is no step ${cmd.step}. The part has ${plural(this.features.length, "step")}.`);
+      if (old.kind !== "script") throw new Oops(`Step ${cmd.step} is a ${describeFeature(old).title.toLowerCase()}, not a script. Leave out step to add a new script step.`);
+      const mode = cmd.mode ?? old.mode;
+      const next: ScriptFeature = {
+        ...old,
+        code,
+        name: cmd.name?.trim() ? name : old.name,
+        params: cmd.params ? params : old.params,
+        ...(at ? { at } : {}),
+        ...(mode && mode !== "replace" ? { mode } : { mode: undefined }),
+      };
+      // Placing and copying only mean something for an object.
+      if (!isObject(next)) for (const k of ["turns", "offset", "grid", "around", "mirror"] as const) delete next[k];
+      return this.commit("script", this.features.map((x) => (x.id === old.id ? next : x)), (_steps, g) => `Step ${cmd.step}, the ${next.name} script, has new code.${sizeOf(g)}`);
+    }
+    const mode = cmd.mode ?? "replace";
+    const f: Feature = { id: this.id(), kind: "script", name, code, params, ...(at ? { at } : {}), ...(mode !== "replace" ? { mode } : {}) };
     return this.commit("script", [...this.features, f], (_steps, g) => {
-      const size = g ? ` The part is now ${mm(g.max[0] - g.min[0])} × ${mm(g.max[1] - g.min[1])} × ${mm(g.max[2] - g.min[2])} mm.` : "";
-      return `Added the ${name} script as step ${this.features.length}.${size}`;
+      const what = mode === "add" ? `the ${name} object` : mode === "cut" ? `the ${name} cut` : `the ${name} script`;
+      return `Added ${what} as step ${this.features.length}.${sizeOf(g)}`;
     });
   }
 
@@ -1003,7 +1038,8 @@ export class Session implements SessionApi {
         const list = (Array.isArray(v) ? v : [v]) as Anchor[];
         out.at = list.slice(0, 12).map((a) => v2(a.p));
         if (list.length > 12) out.more_spots = list.length - 12;
-      } else if (k === "params") out.params = v;
+      } else if (k === "params" || k === "turns" || k === "grid" || k === "mirror") out[k] = v;
+      else if (k === "offset") out.offset = v2(v as Vec3);
       else if (k === "face" && v && typeof v === "object") out.face = sideOf((v as FaceRef).n) ?? v2((v as FaceRef).n);
       else if (k === "sel" && v && typeof v === "object") out.edges = (v as EdgeSel).mode === "class" ? (v as { cls: string }).cls : `${(v as { refs: unknown[] }).refs.length} picked`;
       else if (k === "layout" && v && typeof v === "object") out.layout = (v as { type: string }).type;
@@ -1061,6 +1097,15 @@ export class Session implements SessionApi {
       };
     });
 
+    // Objects made by scripts, with where their faces are: what "this" picks and what move, rotate_part and pattern_feature change.
+    const objects = this.features.flatMap((f, i) => {
+      if (!isObject(f)) return [];
+      const own = g.faces.filter((_, k) => g.faceStep?.[k] === i);
+      const lo = own.length ? ([0, 1, 2].map((a) => Math.min(...own.map((x) => x.min[a]))) as Vec3) : null;
+      const hi = own.length ? ([0, 1, 2].map((a) => Math.max(...own.map((x) => x.max[a]))) as Vec3) : null;
+      return [{ step: i + 1, name: f.name, mode: f.mode, params: f.params, ...(lo && hi ? { min: v2(lo), max: v2(hi) } : {}), faces: own.length, copies: this.steps[i]?.count ?? 1 }];
+    });
+
     const hover = ptr.hover;
     return {
       name: partName(this.features),
@@ -1072,6 +1117,7 @@ export class Session implements SessionApi {
       material: this.material,
       kit: this.kit,
       steps,
+      ...(objects.length ? { objects } : {}),
       faces,
       ...(g.faces.length > faces.length ? { faces_not_listed: g.faces.length - faces.length } : {}),
       edges,
@@ -1584,11 +1630,23 @@ export class Session implements SessionApi {
   }
 
   private async pattern(cmd: Extract<Command, { type: "pattern" }>, ptr: PointerContext): Promise<ExecResult> {
-    const { src, seed } = this.patternSource(cmd.target, ptr);
     const nx = Math.round(cmd.nx);
     const ny = Math.round(cmd.ny);
     if (nx < 1 || ny < 1 || nx * ny < 2) throw new Oops("A pattern needs at least two copies. Say something like 4 by 3.");
     if (nx * ny > PATTERN_MAX) throw new Oops(`That is more than ${PATTERN_MAX} copies. Try fewer.`);
+    const obj = this.objectFor(cmd.target, ptr);
+    if (obj) {
+      // An object's copies are part of the object: they move, turn and change with it.
+      const dx = nx > 1 ? cmd.dx ?? cmd.dy : 0;
+      const dy = ny > 1 ? cmd.dy ?? cmd.dx : 0;
+      if ((nx > 1 && !(dx! > 0)) || (ny > 1 && !(dy! > 0))) throw new Oops("Say the spacing for copies of an object, like pattern it 3 by 1 at 20.");
+      const next: ScriptFeature = { ...obj, grid: { nx, ny, dx: dx ?? 0, dy: dy ?? 0 } };
+      return this.commit("pattern", this.features.map((x) => (x.id === obj.id ? next : x)), (steps) => {
+        const n = this.statusOf(steps, obj.id)?.count ?? nx * ny;
+        return `The ${obj.name} object is now ${nx} by ${ny}: ${`${n} ${n === 1 ? "copy" : "copies"}`}.`;
+      });
+    }
+    const { src, seed } = this.patternSource(cmd.target, ptr);
     const face = this.faceAt(seed);
     const fr = face ? this.frame(face) : null;
     const { u, v } = faceAxes(seed.n);
@@ -1627,10 +1685,12 @@ export class Session implements SessionApi {
   }
 
   private async circular(cmd: Extract<Command, { type: "cpattern" }>, ptr: PointerContext): Promise<ExecResult> {
-    const { src, seed } = this.patternSource(cmd.target, ptr);
     const n = Math.round(cmd.n);
     if (n < 2) throw new Oops("A circular pattern needs at least two copies.");
     if (n > CIRCLE_MAX) throw new Oops(`That is more than ${CIRCLE_MAX} copies around. Try fewer.`);
+    const obj = this.objectFor(cmd.target, ptr);
+    if (obj) return this.commit("cpattern", this.features.map((x) => (x.id === obj.id ? { ...obj, around: n } : x)), () => `The ${obj.name} object now repeats ${n} times around the centre.`);
+    const { src, seed } = this.patternSource(cmd.target, ptr);
     const face = this.faceAt(seed);
     const center = face ? this.faceCentre(face) : seed.p;
     if (dist(center, seed.p) < 0.5) throw new Oops("That sits on the centre, so copies would land on top of it. Pattern something off-centre.");
@@ -2047,6 +2107,37 @@ export class Session implements SessionApi {
     return this.commit("edit", next, () => said);
   }
 
+  /**
+   * The script object a command is about, when it is about one: the step named, pointed at or made
+   * last. Undefined when it is about something else (a hole, a slot). A script that returns the
+   * whole part is refused with how to make it an object.
+   */
+  private objectFor(target: FeatureTarget | undefined, ptr: PointerContext): ScriptFeature | undefined {
+    const last = this.features[this.features.length - 1];
+    let f: Feature | undefined;
+    // Only a script that was named or pointed at is refused; one that is merely the newest step is passed over.
+    let named = true;
+    if (!target || target.by === "last") {
+      f = last;
+      named = false;
+    } else if (target.by === "step") f = this.targets(target)[0];
+    else if (target.by === "kind") f = target.kind === "script" ? this.targets(target)[0] : undefined;
+    else {
+      const pointed = this.pointedSteps(ptr, target.kind, false).map((x) => this.sourceOf(x));
+      f = pointed.find((x) => x.kind === "script");
+      if (!f && !pointed.length && !target.kind) {
+        f = last;
+        named = false;
+      }
+    }
+    if (f?.kind !== "script") return undefined;
+    if (!isObject(f)) {
+      if (!named) return undefined;
+      throw new Oops(REPLACE_HINT(this.stepNo(f)));
+    }
+    return f;
+  }
+
   /** Where a hole sits, for measuring the material under it. */
   private holeAnchor(h: HoleFeature): Anchor | null {
     return h.at?.[0] ?? (h.layout ? { p: h.layout.type === "circle" && h.layout.at ? h.layout.at : h.layout.face.p, n: h.layout.face.n } : null);
@@ -2148,10 +2239,20 @@ export class Session implements SessionApi {
   }
 
   private async move(cmd: Extract<Command, { type: "move" }>, ptr: PointerContext): Promise<ExecResult> {
+    const obj = this.objectFor(cmd.target, ptr);
+    if (obj && cmd.to) throw new Oops(`Move the ${obj.name} object by a distance, like "move it 10 left", or say where with x and y.`);
+    if (obj) {
+      const step: Vec3 = { left: [-1, 0, 0], right: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0], raise: [0, 0, 1], lower: [0, 0, -1] }[cmd.dir] as Vec3;
+      const offset = add(obj.offset ?? [0, 0, 0], mul(step, cmd.dist)).map((v) => round(v, 0.001)) as Vec3;
+      const word = cmd.dir === "raise" ? "up" : cmd.dir === "lower" ? "down" : cmd.dir === "up" ? "back" : cmd.dir === "down" ? "forward" : cmd.dir;
+      return this.commit("move", this.features.map((x) => (x.id === obj.id ? { ...obj, offset } : x)), () => `Moved the ${obj.name} object ${mm(cmd.dist)} ${word}.`);
+    }
+    if (cmd.dir === "raise" || cmd.dir === "lower") throw new Oops("Only an object made with a script moves up or down. Holes, slots and pockets move across their face.");
+    const dir = cmd.dir;
     // Moving a copy moves the original, and the pattern follows.
     const cuttable = (x: Feature): x is HoleFeature | SlotFeature | PocketFeature => CUTTABLE.includes(x.kind);
     const f = this.targets(cmd.target, ptr).map((x) => this.sourceOf(x)).find(cuttable) ?? [...this.features].reverse().find(cuttable);
-    if (!f) throw new Oops("There is no hole, slot or pocket to move.");
+    if (!f) throw new Oops("There is no hole, slot, pocket or object to move.");
     // "Move that hole here": to the spot under the mouse, on the face it is on now.
     let to: Anchor | null = null;
     if (cmd.to) {
@@ -2167,7 +2268,7 @@ export class Session implements SessionApi {
         return { p: add(to.p, sub(a.p, base)), n: to.n };
       }
       const { u, v } = faceAxes(a.n);
-      const d = cmd.dir === "left" ? mul(u, -cmd.dist) : cmd.dir === "right" ? mul(u, cmd.dist) : cmd.dir === "up" ? mul(v, cmd.dist) : mul(v, -cmd.dist);
+      const d = dir === "left" ? mul(u, -cmd.dist) : dir === "right" ? mul(u, cmd.dist) : dir === "up" ? mul(v, cmd.dist) : mul(v, -cmd.dist);
       return { p: add(a.p, d), n: a.n };
     };
     let moved: Feature;
@@ -2193,9 +2294,25 @@ export class Session implements SessionApi {
   private async rotate(cmd: Extract<Command, { type: "rotate" }>, ptr: PointerContext): Promise<ExecResult> {
     if (!this.features.length) throw new Oops(START_HINT);
     if (cmd.target) {
+      const obj = this.objectFor(cmd.target, ptr);
+      if (obj) {
+        const axis = cmd.axis ?? "z";
+        const turns = [...(obj.turns ?? [])];
+        const lastTurn = turns[turns.length - 1];
+        // Two turns about the same axis in a row are one turn.
+        if (lastTurn?.axis === axis) {
+          const ang = turnOf(lastTurn.ang + cmd.deg);
+          if (ang) turns[turns.length - 1] = { axis, ang };
+          else turns.pop();
+        } else if (turnOf(cmd.deg)) turns.push({ axis, ang: turnOf(cmd.deg) });
+        const next: ScriptFeature = { ...obj, turns };
+        if (!turns.length) delete next.turns;
+        return this.commit("rotate", this.features.map((x) => (x.id === obj.id ? next : x)), () => `Turned the ${obj.name} object ${mm(Math.abs(cmd.deg))}° ${cmd.deg > 0 ? "counterclockwise" : "clockwise"} about ${axis.toUpperCase()}.`);
+      }
+      if (cmd.axis && cmd.axis !== "z") throw new Oops("A slot or pocket only turns in place on its face. Leave out the axis.");
       const picked = this.targets(cmd.target, ptr).map((x) => this.sourceOf(x));
       const f = picked.find((x): x is SlotFeature | PocketFeature => x.kind === "slot" || x.kind === "pocket");
-      if (!f) throw new Oops('Only a slot or a pocket turns in place. Say "rotate the part 90" to turn the whole part.');
+      if (!f) throw new Oops('Only a slot, a pocket or an object made with a script turns on its own. Say "rotate the part 90" to turn the whole part.');
       const ang = turnOf(f.ang + cmd.deg);
       const name = f.kind === "slot" ? "slot" : f.depth === undefined ? "cutout" : "pocket";
       return this.commit("rotate", this.features.map((x) => (x.id === f.id ? { ...f, ang } : x)), () => `Step ${this.stepNo(f)}: the ${name} is now at ${mm(ang)}°.`);
@@ -2214,6 +2331,21 @@ export class Session implements SessionApi {
       if (total === 0) return "Turned back the way it was.";
       const size = g ? ` It is now ${mm(g.max[0] - g.min[0])} × ${mm(g.max[1] - g.min[1])} × ${mm(g.max[2] - g.min[2])} mm.` : "";
       return `Turned the part ${mm(Math.abs(deg))}° ${deg > 0 ? "counterclockwise" : "clockwise"} about ${axis.toUpperCase()}.${size}`;
+    });
+  }
+
+  /** A mirrored copy of a script object across the middle of the part; saying it again takes the copy away. */
+  private async mirror(cmd: Extract<Command, { type: "mirror" }>, ptr: PointerContext): Promise<ExecResult> {
+    const obj = this.objectFor(cmd.target, ptr) ?? [...this.features].reverse().find(isObject);
+    if (!obj) throw new Oops("Only an object made with a script can be mirrored. Make one with run_script in mode add first.");
+    const has = obj.mirror ?? [];
+    const mirror = has.includes(cmd.axis) ? has.filter((m) => m !== cmd.axis) : [...has, cmd.axis];
+    const next: ScriptFeature = { ...obj, mirror };
+    if (!mirror.length) delete next.mirror;
+    const across = cmd.axis === "x" ? "left to right" : "front to back";
+    return this.commit("mirror", this.features.map((x) => (x.id === obj.id ? next : x)), (steps) => {
+      const n = this.statusOf(steps, obj.id)?.count;
+      return has.includes(cmd.axis) ? `Took away the mirrored copy of the ${obj.name} object.` : `Mirrored the ${obj.name} object ${across}${n ? `: ${`${n} ${n === 1 ? "copy" : "copies"}`} in all` : ""}.`;
     });
   }
 
