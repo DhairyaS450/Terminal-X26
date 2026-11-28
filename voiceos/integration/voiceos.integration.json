@@ -188,6 +188,12 @@
           "these": {
             "type": "boolean",
             "description": "True when the user said \"these\" or \"those\": what they selected wins over what is under the cursor. False when they said \"this\" or \"that\": what is under the cursor wins. Leave out otherwise."
+          },
+          "face_id": {
+            "type": "integer",
+            "description": "Instead of pointing: the id of the face to push or pull, from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.",
+            "minimum": 0,
+            "maximum": 100000
           }
         },
         "required": [
@@ -252,6 +258,12 @@
           "inset": {
             "type": "number",
             "description": "With where \"corners\": how far in from the edges, in millimetres."
+          },
+          "face_id": {
+            "type": "integer",
+            "description": "Instead of pointing: the id of the face to drill into; the hole goes at its centre unless where is \"xy\", from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.",
+            "minimum": 0,
+            "maximum": 100000
           }
         }
       }
@@ -312,6 +324,12 @@
           "y": {
             "type": "number",
             "description": "With where \"xy\": Y position in millimetres from the centre of the part."
+          },
+          "face_id": {
+            "type": "integer",
+            "description": "Instead of pointing: the id of the face to cut into; it goes at its centre, from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.",
+            "minimum": 0,
+            "maximum": 100000
           }
         },
         "required": [
@@ -407,6 +425,10 @@
           "these": {
             "type": "boolean",
             "description": "True when the user said \"these\" or \"those\": what they selected wins over what is under the cursor. False when they said \"this\" or \"that\": what is under the cursor wins. Leave out otherwise."
+          },
+          "edge_ids": {
+            "type": "string",
+            "description": "Instead of pointing: the ids of the edges to round, from get_part_state, comma separated, e.g. \"4, 9, 12\". Ids change after every change to the part, so read the part again first. Leave out when the user points or names a group of edges."
           }
         },
         "required": [
@@ -470,6 +492,12 @@
               "left",
               "right"
             ]
+          },
+          "face_id": {
+            "type": "integer",
+            "description": "Instead of pointing: the id of the face that gets the grid or the motor mount, from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.",
+            "minimum": 0,
+            "maximum": 100000
           }
         },
         "required": [
@@ -502,7 +530,7 @@
           },
           "feature": {
             "type": "string",
-            "description": "Which step when no step number is given: \"last\" (most recent step; default), \"pointer\" (the step that made what the user is pointing at or has selected: \"this\"), \"this hole\" (the pointed hole), or the most recent step of a kind: hole, slot, pocket, fillet, chamfer, pattern, extrude, grid."
+            "description": "Which step when no step number is given: \"last\" (most recent step; default), \"pointer\" (the step that made what the user is pointing at or has selected: \"this\"), \"this hole\" (the pointed hole), or the most recent step of a kind: hole, slot, pocket, fillet, chamfer, pattern, extrude, grid, script."
           },
           "all": {
             "type": "boolean",
@@ -540,6 +568,10 @@
           "screw_size": {
             "type": "string",
             "description": "With \"change\" on a hole: the new screw size, e.g. \"M5\"."
+          },
+          "script_param": {
+            "type": "string",
+            "description": "With \"change\" on a script step: the name of one of its params, as get_part_state lists them (for example \"rib_height\"). Give the step number too."
           },
           "dimension": {
             "type": "string",
@@ -610,7 +642,8 @@
               "chamfer",
               "pattern",
               "extrude",
-              "grid"
+              "grid",
+              "script"
             ]
           }
         },
@@ -812,7 +845,7 @@
     {
       "name": "get_part_state",
       "title": "Read the part",
-      "description": "Read what is on the part in Spoken Parts and what the user is pointing at. Use when the user asks exactly that: \"what do I have so far\", \"what steps are there\", \"what am I pointing at\". Not needed before or after other Spoken Parts tools: every result already includes the part. For weight, size, fit, wall, volume or hole count use inspect_part. Read only.",
+      "description": "Read the part in Spoken Parts in numbers: every step with its values (sizes, positions, script params), the faces (id, side or normal, centre, size, area, which step made it), the edges (id, type, midpoint, length, groups such as outline or holes) and what the user is pointing at or has selected. Use when the user asks \"what do I have so far\", \"what steps are there\", \"what am I pointing at\", and before aiming a tool by face_id or edge_ids, or before writing a script that builds on the part. Not needed after every other tool: each result already includes the part's name, size and steps. For weight, fit, wall or hole count use inspect_part. Read only.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -832,6 +865,77 @@
         },
         "required": [
           "command"
+        ]
+      }
+    },
+    {
+      "name": "look",
+      "title": "Look at the part",
+      "description": "Take a picture of the part in Spoken Parts and see it: the view on screen, or a standard view. Use when checking a result after a change, especially after run_script, and when the user asks \"what does it look like\", \"show me\", \"does that look right\" or \"take a look from the top\". Returns an image. Moves the camera only when a view is given. Read only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "description": "A standard view to turn to first: \"top\", \"bottom\", \"front\", \"back\", \"left\", \"right\" or \"iso\". Leave out to see what is on screen now.",
+            "enum": [
+              "top",
+              "bottom",
+              "front",
+              "back",
+              "left",
+              "right",
+              "iso"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "run_script",
+      "title": "Build with a script",
+      "description": "Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, curved or lofted shapes, text, or a whole new part of any shape, for example \"add a gusset to the bracket\", \"put four 6 mm standoffs on it\", \"make a round boss here 10 high\". The code is the body of a function: every replicad export is in scope by its own name (drawRectangle, drawCircle, drawRoundedRectangle, draw, makeCylinder, makeBox, makeBaseBox, makeSphere, sketchCircle, sketchRectangle, Plane, ...), plus base (the part so far as a solid, null when there is none), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). It must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. Synchronous only: no async, no imports, no network. Lengths are millimetres; Z is up and the part sits on Z = 0, centred on X and Y. The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem: fix the code and call again. Call look afterwards to check the shape.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The function body, ending in return. Example: const rib = drawRectangle(params.len, params.thick).sketchOnPlane(\"XZ\").extrude(-params.height).translate(0, 0, params.base_z); return base.fuse(rib);"
+          },
+          "name": {
+            "type": "string",
+            "description": "A short name for the step, shown in the step list, e.g. \"gusset\" or \"standoffs\"."
+          },
+          "params": {
+            "type": "string",
+            "description": "The numbers the code reads from params, as a JSON object of numbers, e.g. {\"len\": 30, \"height\": 12}. They can be changed later with edit_feature (script_param), and the step reruns."
+          },
+          "where": {
+            "type": "string",
+            "description": "Optional: the spot passed to the code as at. \"pointer\" (what the user points at), \"center\" of the part's main face, or \"xy\" (with x and y). Leave out when the code places everything itself. \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates.",
+            "enum": [
+              "pointer",
+              "center",
+              "xy"
+            ]
+          },
+          "x": {
+            "type": "number",
+            "description": "With where \"xy\": X position in millimetres from the centre of the part."
+          },
+          "y": {
+            "type": "number",
+            "description": "With where \"xy\": Y position in millimetres from the centre of the part."
+          },
+          "face_id": {
+            "type": "integer",
+            "description": "Instead of pointing: the id of the face whose centre is the spot passed as at, from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "code"
         ]
       }
     },

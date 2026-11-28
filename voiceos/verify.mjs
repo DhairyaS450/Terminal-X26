@@ -76,6 +76,7 @@ async function loadParser() {
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 }
 
+const TINY_JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
 const STEP_TITLES = { extrude: "Extrude", hole: "M4 clearance hole", slot: "Slot", pocket: "Pocket", pattern: "Pattern", cpattern: "Circular pattern", fillet: "Fillet", chamfer: "Chamfer", kit: "Kit holes" };
 
 function createMockHub(parser) {
@@ -166,6 +167,20 @@ function createMockHub(parser) {
           ...base,
           say: `Exported ${cmd.formats.map((f) => f.toUpperCase()).join(" and ")}.`,
           files: cmd.formats.map((f) => ({ name: `plate-96x64x3.${f}`, format: f, path: join(exportDir, `plate-96x64x3.${f}`), size: 20484 })),
+        };
+      case "look":
+        // A 1x1 JPEG: enough to see the picture reach the client as an image block.
+        return { ...base, say: "Here is the part.", data: { look: true, image: TINY_JPEG } };
+      case "scene":
+        return {
+          ...base,
+          say: `part: ${mock.steps.length} steps.`,
+          data: {
+            name: "plate-96x64x3",
+            steps: mock.steps.map((st, i) => ({ n: i + 1, title: st.title, detail: st.detail, ok: true })),
+            faces: [{ id: 0, type: "plane", side: "top", center: [0, 0, 3], size: [96, 64, 0], area: 6144 }],
+            edges: [{ id: 0, type: "line", mid: [0, -32, 3], len: 96, classes: ["outline", "top"] }],
+          },
         };
       case "view":
       case "display":
@@ -399,7 +414,8 @@ function readToolResult(result) {
   } catch {
     json = null;
   }
-  return { text, json, isError: !!result.isError };
+  const images = Array.isArray(result.content) ? result.content.filter((c) => c && c.type === "image" && typeof c.data === "string" && /^image\//.test(c.mimeType ?? "")) : [];
+  return { text, json, isError: !!result.isError, images };
 }
 
 async function hubGet(path) {
@@ -538,10 +554,12 @@ async function main() {
         else if (!files.every((f) => typeof f.path === "string" && isAbsolute(f.path))) problems.push("export file paths are not absolute");
         if (typeof r.json.next_step !== "string" || !r.json.next_step.includes(files?.[0]?.path ?? "\0")) problems.push("next_step does not name the saved file");
       }
-      if (mt.name === "get_part_state" && (!("part" in r.json) || !("pointer" in r.json))) problems.push("no part or pointer in the state");
+      if (mt.name === "get_part_state" && (!Array.isArray(r.json.results?.[0]?.data?.faces) || !Array.isArray(r.json.results?.[0]?.data?.steps))) problems.push("no faces or steps in the scene summary");
+      if (mt.name === "look" && !r.images.length) problems.push("no image block in the look result");
+      if (mt.name === "look" && JSON.stringify(r.json).includes("base64")) problems.push("the picture also travels as text");
       if (mock) {
         const sent = mock.requests.slice(before);
-        if (mt.name === "get_part_state" || mt.name === "open_app") {
+        if (mt.name === "open_app") {
           if (sent.length) problems.push("a read-only tool sent an exec to the hub");
         } else if (sent.length !== 1 || sent[0].source !== "agent") problems.push(`expected one exec with source "agent", saw ${short(sent.map((s) => s.source))}`);
         else if (mt.name === "run_cad_command" ? typeof sent[0].text !== "string" || sent[0].commands !== undefined : !Array.isArray(sent[0].commands) || sent[0].text !== undefined) {

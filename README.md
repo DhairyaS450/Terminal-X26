@@ -165,6 +165,32 @@ and Gmail through VoiceOS, which a web page never could.
 "This" means what is under the cursor; "these" means your selection. All sizes
 are millimetres ("mil" and "mm" both work).
 
+## What an agent can do beyond speech
+
+Three tools are for agents (Claude, VoiceOS's agent) more than for spoken
+sentences:
+
+- **`get_part_state`**: the part in numbers. Every step with its values
+  (sizes, positions, script params), every face (id, side or normal, centre,
+  size, area, the step that made it) and edge (id, type, midpoint, length,
+  groups such as `outline`, `vertical`, `holes`), and what the mouse is on.
+  The ids are indices into the part as it is now and change after every
+  change.
+- **Aiming by id**: `extrude_face`, `add_hole`, `add_cutout`, `add_kit_holes`
+  and `run_script` take `face_id`, and `round_edges` takes `edge_ids`, from
+  that summary, in place of the mouse.
+- **`run_script`**: a step written in JavaScript with
+  [replicad](https://replicad.xyz) (the same OpenCascade kernel as every other
+  step). The code is a function body with every replicad export in scope,
+  plus `base` (the part so far), `params` (its numbers) and `at` (an optional
+  spot), and returns a solid. The step keeps its code and reruns on every
+  rebuild; its params change with `edit_feature` (`script_param`). It runs in
+  the kernel's worker under the kernel's 20 s limit, with network, worker and
+  storage names blocked; that is not a hard sandbox, so only run code from
+  an agent you trust.
+- **`look`**: a JPEG of the view (or a standard view), returned as an MCP
+  image, so the agent can check what it built.
+
 ## Tests
 
 Only the two ends of the chain are tested: what goes in (a sentence, the

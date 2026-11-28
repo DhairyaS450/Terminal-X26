@@ -33,6 +33,20 @@ Voice-first CAD for plates and brackets. See README.md for how it fits together.
    module-level in `mcp.ts`. Nothing may depend on an MCP session.
 6. `npm run build`, then `npm run e2e`.
 
+## Agent tools: scene, aiming, scripts, look
+
+- `get_part_state` runs the `scene` command: steps with values, faces and
+  edges with ids (`Session.scene` in `src/core/session.ts`). Tools take
+  `face_id` / `edge_ids` from it as `aim` on the command; `Session.aimed` turns
+  them into a pointer. Ids are only valid until the part changes.
+- `run_script` adds a `script` feature (`ScriptFeature`): replicad code run by
+  `runScript` in `src/kernel/core.ts`. Keep it a feature like any other (it
+  reruns on rebuild, is undoable, its params edit through `edit_feature`).
+  Do not run script code anywhere but the kernel worker.
+- `look` runs the `look` command; the tab renders a JPEG (`lookPicture` in
+  `src/app/exec.ts`) and `mcp.ts` returns it as an MCP image block, never as
+  text.
+
 ## Tests
 
 Only the two ends are tested: `npm run e2e` (the whole product, nothing

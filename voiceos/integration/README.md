@@ -77,6 +77,6 @@ From the Spoken Parts project:
 
 | File | What it is |
 | --- | --- |
-| `voiceos.integration.json` | The manifest: 15 tools, 30 fast intents, hooks, speech vocabulary. |
+| `voiceos.integration.json` | The manifest: 17 tools, 30 fast intents, hooks, speech vocabulary. |
 | `voiceos.integration.preview.json` | Safe sample arguments for every tool. |
 | `icon.png` | The app icon. |
