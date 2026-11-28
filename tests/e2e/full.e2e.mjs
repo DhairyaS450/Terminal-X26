@@ -506,6 +506,8 @@ async function main() {
   try {
     const up = await waitFor(15000, async () => ((await hubStatus()).ok ? true : null));
     if (!check("the real hub starts on 4631", !!up, short(hub.log.join(""), 600))) return;
+    const health = await fetch(`http://127.0.0.1:${PORT}/mcp`).then(async (r) => ({ status: r.status, body: await r.json() }));
+    check("GET /mcp says the MCP server is healthy", health.status === 200 && health.body.status === "healthy", short(health));
 
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
     page = await context.newPage();

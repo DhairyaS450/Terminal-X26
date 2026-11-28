@@ -13,6 +13,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": { target: HUB, changeOrigin: false },
+      "/mcp": { target: HUB, changeOrigin: false },
       "/ws": { target: HUB, ws: true, changeOrigin: false },
     },
   },

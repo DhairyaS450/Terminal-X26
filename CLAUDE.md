@@ -7,7 +7,8 @@ Voice-first CAD for plates and brackets. See README.md for how it fits together.
 - The MCP server lives in `voiceos/src/mcp.ts`. `npm run build` bundles it to
   `server/mcp.bundle.mjs` (generated, not in git), and the hub (`server/hub.mjs`)
   serves it at `http://127.0.0.1:4517/mcp`: Streamable HTTP, stateless, JSON
-  answers, a new `McpServer` per request.
+  answers, a new `McpServer` per request. A plain `GET /mcp` is a health
+  check that answers `{"status":"healthy"}`.
 - **Never add a stdio MCP server**, a `StdioServerTransport`, or a second MCP
   process. Every tool, hook and MCP feature goes through the `/mcp` handler.
   Clients (VoiceOS, Claude, Inspector) connect to the URL.

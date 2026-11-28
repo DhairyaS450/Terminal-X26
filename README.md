@@ -65,11 +65,15 @@ Keep `npm start` running and the tab open, then point the client at
 - **MCP Inspector**: `npx @modelcontextprotocol/inspector`, transport
   Streamable HTTP, the same URL.
 
+To check that the MCP server is up, open `http://127.0.0.1:4517/mcp` in a
+browser (or `localhost:5273/mcp` under `npm run dev`): it answers
+`{"status":"healthy", ...}`, or `unhealthy` with what to run.
+
 Preferences go on the URL: `?FAST_COMMANDS=false` sends every sentence
 through the agent instead of the hook, and `?SPOKEN_PARTS_TURN_LOG=off` stops
 the command log. The hub's environment variables of the same names set the
-defaults. `/mcp` takes POST only, from this computer; a web page may call it
-only from the hub's own origin.
+defaults. `/mcp` takes MCP calls as POST, from this computer; a web page may call
+it only from the hub's own origin.
 
 After every rebuild, run `npm start` again, then reload Spoken Parts in
 VoiceOS. `node voiceos/verify.mjs --mock-hub` fails when the MCP server is

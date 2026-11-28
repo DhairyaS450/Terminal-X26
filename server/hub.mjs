@@ -1242,7 +1242,27 @@ export function startHub(options = {}) {
       await refuse(req, res, 403, { jsonrpc: "2.0", error: { code: -32000, message: "MCP calls to the hub must come from this computer." }, id: null });
       return;
     }
-    // Stateless and answered as JSON: no SSE stream to open (GET) and no session to end (DELETE).
+    // A plain GET (a browser, curl) is a health check. An MCP client's GET asks for an SSE stream
+    // (Accept: text/event-stream); stateless and answered as JSON, this server has none to give.
+    const wantsStream = String(req.headers.accept ?? "").includes("text/event-stream");
+    if ((req.method === "GET" || req.method === "HEAD") && !wantsStream) {
+      let handler = null;
+      try {
+        handler = await loadMcp();
+      } catch {
+        handler = null;
+      }
+      const body = handler
+        ? { status: "healthy", mcp: `http://${HOST}:${boundPort}/mcp`, transport: "streamable-http", tabs: tabs.size }
+        : { status: "unhealthy", message: "The MCP server is not built or could not be loaded. Run npm run build, then npm start." };
+      if (req.method === "HEAD") {
+        res.writeHead(handler ? 200 : 503, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end();
+        return;
+      }
+      sendJson(res, handler ? 200 : 503, body, { "Cache-Control": "no-store" });
+      return;
+    }
+    // No SSE stream to open (GET with text/event-stream) and no session to end (DELETE).
     if (req.method !== "POST") {
       await refuse(req, res, 405, { jsonrpc: "2.0", error: { code: -32000, message: "Use POST for /mcp." }, id: null }, { Allow: "POST" });
       return;
