@@ -739,6 +739,16 @@ export const createViewport: CreateViewport = (container, initial) => {
       case "spin":
         rig.setSpin(e.on);
         break;
+      case "orbit": {
+        // The part turns the way that was said: "left" moves the camera to the right, around it.
+        const rad = (e.deg * Math.PI) / 180;
+        const turn = e.dir === "left" ? rad : e.dir === "right" ? -rad : 0;
+        // "Up" tips the near side up, so more of the underside shows: the camera goes down.
+        const tilt = e.dir === "down" ? rad : e.dir === "up" ? -rad : 0;
+        // A view the app framed stays framed from the new side; a view the person zoomed stays theirs.
+        rig.orbit(turn, tilt, framed && width > 0 && height > 0 ? currentBox() : null, fitPadding(), now);
+        break;
+      }
       case "mark":
         overlay.setMark(e.at, e.from, e.to, e.label, now);
         overlay.update(project, now, true);

@@ -7,6 +7,7 @@ import { wordsToDigits } from "./numbers";
 import { findKit, findMaterial, KITS, MATERIALS, METRIC } from "./standards";
 import type {
   BaseDim,
+  Axis,
   Command,
   EdgeTarget,
   ExportFormat,
@@ -16,6 +17,7 @@ import type {
   FeatureTarget,
   HoleFit,
   InspectQuestion,
+  OrbitDir,
   ViewName,
   Where,
 } from "./types";
@@ -92,10 +94,13 @@ const QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary"] 
 const DIMENSIONS = ["length", "width", "thickness", "height", "diameter"] as const;
 const FORMATS = ["stl", "step", "dxf"] as const;
 const EDIT_PARAMS = ["radius", "diameter", "depth", "distance", "length", "width", "thickness", "spacing", "count", "size", "height", "inset", "angle", "rows", "columns"] as const;
-const EDIT_FEATURES = ["last", "pointer", "hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script"] as const;
+const EDIT_FEATURES = ["last", "pointer", "hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script", "rotate"] as const;
 // "This hole", "delete this": the step that made the face or edge under the cursor. The app resolves it.
 const POINTED: FeatureTarget = { by: "pointer" };
-const STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script"] as const;
+const STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script", "rotate"] as const;
+const AXES = ["x", "y", "z"] as const;
+const ORBIT_DIRS = ["left", "right", "up", "down"] as const;
+const ROTATE_TARGETS = ["part", "pointer", "last", "slot", "pocket"] as const;
 const KIT_KEYS = KITS.map((k) => k.key);
 const MATERIAL_KEYS = MATERIALS.map((m) => m.key);
 const SCREW_SIZES = Object.keys(METRIC);
@@ -287,6 +292,23 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "rotate_part",
+    title: "Rotate the part",
+    description:
+      'Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says "rotate the part 90 degrees", "turn it 45 clockwise", "rotate it 90 about X", "lay it on its side", "stand it up on end", "rotate the slot 30 degrees" or "turn this pocket 90". To only look from another side, use set_view instead.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        degrees: num('How far to turn, in degrees. Positive is counterclockwise looking down the axis from its positive end (from above, for Z); negative, or direction "clockwise", turns the other way. "Lay it on its side" is 90 about X; "stand it up on end" is 90 about Y.'),
+        axis: str('The axis to turn the whole part about: "z" (default; up, so the part turns flat on the ground), "x" (along its length: tips it forward or back) or "y" (along its width: tips it left or right). Not used for a slot or pocket.', AXES),
+        direction: str('"counterclockwise" (default) or "clockwise", looking down the axis from its positive end. Leave out when degrees already carries the sign.', ["counterclockwise", "clockwise"]),
+        feature: str(`What to turn: "part" (the whole part; default), or a slot or pocket spun in place: "pointer" (the one the user points at: "rotate this slot"), "last" (the newest slot or pocket) or the newest "slot" or "pocket". ${POINTER}`, ROTATE_TARGETS),
+        step: int("Or the step number of the slot or pocket to spin in place, as shown in the step list.", 1, 500),
+      },
+      required: ["degrees"],
+    },
+  },
+  {
     name: "history",
     title: "Undo, redo or go back",
     description:
@@ -306,11 +328,13 @@ export const TOOLS: ToolDef[] = [
     name: "set_view",
     title: "Change the view",
     description:
-      'Change how the part is shown in Spoken Parts without changing the part: camera view, display style, section cut, zoom or turntable spin. Use when the user says "top view", "show me the front", "flip it over", "zoom to fit", "wireframe", "x-ray", "show dimensions", "section through the middle", "zoom in" or "spin it". Give at least one of view, display, section, zoom or spin.',
+      'Change how the part is shown in Spoken Parts without changing the part: camera view, turning the view by an angle, display style, section cut, zoom or turntable spin. Use when the user says "top view", "show me the front", "flip it over", "rotate the view 45 to the left", "turn the camera 90 right", "tilt the view up", "zoom to fit", "wireframe", "x-ray", "show dimensions", "section through the middle", "zoom in" or "spin it". Give at least one of view, rotate, display, section, zoom or spin. To turn the part itself, use rotate_part.',
     inputSchema: {
       type: "object",
       properties: {
         view: str('Camera view. "iso" is the default 3D view, "flip" turns the part over, "fit" zooms to show the whole part.', VIEWS),
+        rotate: str('Turn the view around the part, the way the part should turn on screen: "left" or "right" about the vertical, "up" (its near side comes up, so more of the underside shows) or "down" (more of the top shows). Applied after view.', ORBIT_DIRS),
+        degrees: num("With rotate: how far, in degrees. Leave out for 45."),
         display: str('Display style: "shaded" (normal), "wireframe" or "xray" (see-through); or the "dimensions" or "grid" overlay.', DISPLAYS),
         show: bool('With display "dimensions" or "grid": true to show it (default), false to hide it.'),
         section: str('"on" cuts the view open to show the inside, "off" shows the whole part again.', ["on", "off"]),
@@ -410,7 +434,21 @@ export const TOOLS: ToolDef[] = [
     name: "run_script",
     title: "Build with a script",
     description:
-      'Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, curved or lofted shapes, text, or a whole new part of any shape, for example "add a gusset to the bracket", "put four 6 mm standoffs on it", "make a round boss here 10 high". The code is the body of a function: every replicad export is in scope by its own name (drawRectangle, drawCircle, drawRoundedRectangle, draw, makeCylinder, makeBox, makeBaseBox, makeSphere, sketchCircle, sketchRectangle, Plane, ...), plus base (the part so far as a solid, null when there is none), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). It must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. Synchronous only: no async, no imports, no network. Lengths are millimetres; Z is up and the part sits on Z = 0, centred on X and Y. The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem: fix the code and call again. Call look afterwards to check the shape.',
+      [
+        'Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example "add a gusset to the bracket", "put four 6 mm standoffs on it", "make a round boss here 10 high" or "engrave V2 on the top".',
+        "",
+        "The code is the body of a synchronous function (no async, no imports, no network) and must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. In scope: every replicad export by its own name, base (the part so far; a copy the code may change), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size and faces, so read it first to know where the top is.",
+        "",
+        "Replicad, as it works here:",
+        '- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText("V2", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).',
+        '- A drawing becomes a solid on a plane: drawing.sketchOnPlane("XY", z).extrude(h). "XY": drawing x is X, y is Y, extrudes up +Z from height z. "XZ": x is X, y is Z, extrudes toward -Y. "YZ": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way (down into the part from the top). sketchOnPlane("XZ").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.',
+        "- Primitives: makeBox([x0, y0, z0], [x1, y1, z1]), makeCylinder(r, h, [x, y, z], [dx, dy, dz]) (base point, then direction; default up), makeSphere(r).",
+        '- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror("YZ"), .fillet(r, (e) => e.inDirection("Z")), .chamfer(d, (e) => e.inDirection("Z")), .shell(t, (f) => f.inPlane("XY", z)) (hollow, with that face open).',
+        '- Text: emboss with base.fuse(drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(0.8)), engrave with base.cut(drawText(...).sketchOnPlane("XY", top).extrude(-1)).',
+        '- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice ("This object has been deleted" means this).',
+        "",
+        "The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again. Call look afterwards to check the shape.",
+      ].join("\n"),
     inputSchema: {
       type: "object",
       properties: {
@@ -605,6 +643,10 @@ export const SYNONYMS: Record<string, Record<string, string>> = {
   "set_view.display": { solid: "shaded", normal: "shaded", shade: "shaded", wire: "wireframe", "wire frame": "wireframe", transparent: "xray", "x ray": "xray", "see through": "xray", ghost: "xray", dims: "dimensions", measurements: "dimensions", sizes: "dimensions" },
   "set_view.section": { true: "on", false: "off", show: "on", hide: "off", yes: "on", no: "off", open: "on", close: "off" },
   "set_view.zoom": { closer: "in", nearer: "in", further: "out", away: "out" },
+  "set_view.rotate": { anticlockwise: "left", counterclockwise: "left", clockwise: "right", ccw: "left", cw: "right", "tilt up": "up", "tilt down": "down", above: "down", below: "up" },
+  "rotate_part.axis": { "x axis": "x", "y axis": "y", "z axis": "z", vertical: "z", flat: "z", length: "x", lengthwise: "x", width: "y", widthwise: "y" },
+  "rotate_part.direction": { ccw: "counterclockwise", anticlockwise: "counterclockwise", "anti clockwise": "counterclockwise", "counter clockwise": "counterclockwise", cw: "clockwise" },
+  "rotate_part.feature": { whole: "part", "whole part": "part", it: "part", model: "part", plate: "part", bracket: "part", disc: "part", everything: "part", this: "pointer", that: "last", here: "pointer", selected: "pointer", cutout: "pocket", window: "pocket", slots: "slot", pockets: "pocket" },
   "set_view.spin": { true: "on", false: "off", start: "on", stop: "off", yes: "on", no: "off" },
   "inspect_part.question": { weight: "mass", weigh: "mass", heavy: "mass", grams: "mass", dimensions: "size", dimension: "size", "bounding box": "size", big: "size", bed: "fit", fits: "fit", "printer bed": "fit", thinnest: "wall", "wall thickness": "wall", "min wall": "wall", "smallest wall": "wall", "thinnest wall": "wall", "hole count": "holes", "how many holes": "holes", describe: "summary", info: "summary", all: "summary", everything: "summary", overview: "summary" },
 };
@@ -925,6 +967,28 @@ const MAPPERS: Record<string, Mapper> = {
     return commands(compact({ type: "edit" as const, target, param, value, scriptParam }));
   },
 
+  rotate_part(a) {
+    let deg = needNumber(a, "degrees", "degrees is required: how far to turn, for example 90.");
+    if (deg === 0) fail("degrees must not be zero.");
+    if (Math.abs(deg) > 3600) fail(`degrees must be under 3600, got ${deg}.`);
+    const direction = readEnum(a, "direction", ["counterclockwise", "clockwise"] as const, synonymsFor("rotate_part", "direction"));
+    if (direction === "clockwise") deg = -Math.abs(deg);
+    else if (direction === "counterclockwise") deg = Math.abs(deg);
+    const step = readInt(a, "step", 1, 500);
+    const feature = readEnum(a, "feature", ROTATE_TARGETS, synonymsFor("rotate_part", "feature"));
+    let target: FeatureTarget | undefined;
+    if (step !== undefined) target = { by: "step", step };
+    else if (feature === "pointer") target = POINTED;
+    else if (feature === "slot" || feature === "pocket") target = { by: "kind", kind: feature };
+    else if (feature === "last") target = { by: "last" };
+    if (target) {
+      if (has(a, "axis")) fail("A slot or pocket only spins in place on its face: leave out axis, or set feature to part to turn the whole part.");
+      return commands({ type: "rotate", deg, target });
+    }
+    const axis = readEnum<Axis>(a, "axis", AXES, synonymsFor("rotate_part", "axis"));
+    return commands(compact({ type: "rotate" as const, deg, axis }));
+  },
+
   history(a) {
     const action = needEnum(a, "action", ["undo", "redo", "go_to_step", "go_before", "start_over"] as const, synonymsFor("history", "action"));
     if (action === "undo" || action === "redo") return commands({ type: action, n: readInt(a, "count", 1, 100) ?? 1 });
@@ -944,6 +1008,15 @@ const MAPPERS: Record<string, Mapper> = {
     const out: Command[] = [];
     const view = readEnum<ViewName>(a, "view", VIEWS, synonymsFor("set_view", "view"));
     if (view) out.push({ type: "view", view });
+    const orbit = readEnum<OrbitDir>(a, "rotate", ORBIT_DIRS, synonymsFor("set_view", "rotate"));
+    const deg = readNumber(a, "degrees");
+    if (deg !== undefined && !orbit) fail('degrees needs rotate: which way to turn the view, "left", "right", "up" or "down". To turn the part itself, use rotate_part.');
+    if (orbit) {
+      if (deg !== undefined && !(Math.abs(deg) > 0 && Math.abs(deg) <= 360)) fail(`degrees must be from 1 to 360, got ${deg}.`);
+      // A negative angle is the other way round.
+      const back: Record<OrbitDir, OrbitDir> = { left: "right", right: "left", up: "down", down: "up" };
+      out.push(compact({ type: "orbit" as const, dir: deg !== undefined && deg < 0 ? back[orbit] : orbit, deg: deg === undefined ? undefined : Math.abs(deg) }));
+    }
     const display = readEnum(a, "display", DISPLAYS, synonymsFor("set_view", "display"));
     if (display) out.push({ type: "display", mode: display, on: readBool(a, "show") ?? true });
     const axis = readEnum(a, "section_axis", ["x", "y", "z"] as const);
@@ -954,7 +1027,7 @@ const MAPPERS: Record<string, Mapper> = {
     if (zoom) out.push({ type: "zoom", dir: zoom });
     const spin = readEnum(a, "spin", ["on", "off"] as const, synonymsFor("set_view", "spin"));
     if (spin) out.push({ type: "spin", on: spin === "on" });
-    if (!out.length) fail("Nothing to change: give one of view, display, section, zoom or spin.");
+    if (!out.length) fail("Nothing to change: give one of view, rotate, display, section, zoom or spin.");
     return commands(...out);
   },
 
@@ -1033,7 +1106,7 @@ export function planTool(name: string, args: unknown): ToolPlan {
  * that" and "how big is it" are just as likely to be meant for something
  * else, so the hooks take them only when the Spoken Parts tab has focus.
  */
-const GENERIC_TYPES = new Set<Command["type"]>(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "select", "inspect"]);
+const GENERIC_TYPES = new Set<Command["type"]>(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "orbit", "select", "inspect"]);
 
 export function isGenericRequest(commands: readonly Command[]): boolean {
   return commands.length > 0 && commands.every((c) => GENERIC_TYPES.has(c.type));
@@ -1081,6 +1154,8 @@ const LEAD_FIELDS: Partial<Record<Command["type"], string[]>> = {
   edit: ["spec", "value", "delta"],
   resize: ["dim", "value", "delta"],
   move: ["dir", "dist"],
+  rotate: ["deg", "axis"],
+  orbit: ["dir", "deg"],
   undo: ["n"],
   redo: ["n"],
   view: ["view"],
@@ -1145,6 +1220,8 @@ export function describeRequest(commands: readonly Command[]): string {
         return "the delete";
       case "move":
         return "the move";
+      case "rotate":
+        return c.target ? "the turn" : `a ${n(Math.abs(c.deg))}° turn of the part`;
       case "inspect":
         return c.q === "wall" ? "the wall check" : "the measurement";
       case "export":
@@ -1553,8 +1630,10 @@ export const PREVIEW: Record<string, { args: ToolArgs; expectedGlanceBlocks: num
   // Clear of the centre hole, its patterned copy at X 16, the slot and the corner holes made before it.
   add_kit_holes: { args: { what: "nema17", where: "xy", x: -20, y: -6 }, expectedGlanceBlocks: 3 },
   edit_feature: { args: { action: "resize", dimension: "length", delta: 10 }, expectedGlanceBlocks: 3 },
+  // Undone by the history call right after it, so the steps after are built on the part as it was.
+  rotate_part: { args: { degrees: 90, axis: "z" }, expectedGlanceBlocks: 3 },
   history: { args: { action: "undo" }, expectedGlanceBlocks: 3 },
-  set_view: { args: { view: "iso" }, expectedGlanceBlocks: 3 },
+  set_view: { args: { view: "iso", rotate: "left", degrees: 30 }, expectedGlanceBlocks: 3 },
   inspect_part: { args: { question: "mass", material: "aluminium" }, expectedGlanceBlocks: 3 },
   export_part: { args: { formats: "stl" }, expectedGlanceBlocks: 3 },
   get_part_state: { args: {}, expectedGlanceBlocks: 3 },

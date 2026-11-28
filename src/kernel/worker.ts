@@ -2,8 +2,9 @@
 // the pointer or the command bar. One KernelCore lives here for the whole page.
 
 import wasmUrl from "replicad-opencascadejs/wasm?url";
+import fontUrl from "./fonts/B612-Regular.ttf?url";
 import type { ExportFormat, Feature, PartGeometry } from "../core/types";
-import { initOC, KernelCore } from "./core";
+import { initFont, initOC, KernelCore } from "./core";
 
 export type KernelMethod = "init" | "build" | "wall" | "exportFile";
 
@@ -22,6 +23,8 @@ let core: KernelCore | null = null;
 /** Loads the WASM on first use; every later call shares the same promise. */
 async function kernel(): Promise<KernelCore> {
   await initOC(wasmUrl);
+  // B612 (SIL Open Font License, see fonts/B612-OFL.txt), for text in scripts.
+  await initFont(() => fetch(fontUrl).then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`)))));
   core ??= new KernelCore();
   return core;
 }

@@ -7,7 +7,7 @@ import { Earcut } from "three/src/extras/Earcut.js";
 import { add, circleFrom3, clean, cross, dist, dot, edgeInClass, faceAxes, fromRel, len, mul, rotateAbout, sub, thinnestSection, unit } from "../core/geom";
 import type {
   Anchor, BuildResult, EdgeMeta, EdgeRef, EdgeSel, ExportFormat, FaceMeta, FaceRef, Feature, HoleFeature, Kernel,
-  PartGeometry, PocketFeature, ScriptFeature, SlotFeature, StepStatus, Vec3, WallReport,
+  PartGeometry, PocketFeature, RotateFeature, ScriptFeature, SlotFeature, StepStatus, Vec3, WallReport,
 } from "../core/types";
 import { ProfileError, toDXF } from "./dxf";
 
@@ -24,6 +24,24 @@ export function initOC(wasmUrl: string): Promise<void> {
     r.setOC(OC as never);
   })();
   return ocReady;
+}
+
+let fontReady: Promise<boolean> | null = null;
+
+/**
+ * Load the font scripts draw text with (drawText, sketchText) as replicad's
+ * default. Scripts run synchronously and cannot load one themselves. Resolves
+ * false when the font cannot be read: the kernel works on, without text.
+ */
+export function initFont(load: () => Promise<ArrayBuffer>): Promise<boolean> {
+  fontReady ??= load()
+    .then((data) => r.loadFont(data, "default"))
+    .then(() => true)
+    .catch((e) => {
+      console.warn(`The text font did not load, so scripts cannot draw text: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    });
+  return fontReady;
 }
 
 class StepError extends Error {}
@@ -643,6 +661,8 @@ function runScript(shape: Solid | null, f: ScriptFeature): Solid {
   return out;
 }
 
+const AXES: Record<RotateFeature["axis"], Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+
 function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature>): { shape: Solid; count?: number } {
   if (f.kind === "script") return { shape: runScript(shape, f) };
   if (f.kind === "plate") return { shape: r.makeBaseBox(f.w, f.d, f.t) };
@@ -715,6 +735,14 @@ function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature
       const picked = resolveEdges(shape, f.sel);
       return { shape: blend(shape, "chamfer", f.d, picked), count: picked.length };
     }
+    case "rotate": {
+      // The cached step before is shared, and replicad's transforms free the shape they are called on.
+      const centre = mul(add(b.min, b.max), 0.5);
+      const turned = shape.clone().rotate(f.ang, centre, AXES[f.axis]) as Solid;
+      const nb = bounds(turned);
+      // Set back down where every part sits: centred on X and Y, on Z = 0.
+      return { shape: turned.translate(-(nb.min[0] + nb.max[0]) / 2, -(nb.min[1] + nb.max[1]) / 2, -nb.min[2]) as Solid };
+    }
     case "grid": {
       const face = resolveFace(shape, f.face);
       const fr = faceFrame(face);
@@ -742,13 +770,28 @@ function applyFeature(shape: Solid | null, f: Feature, byId: Map<string, Feature
   }
 }
 
+/** How to fix the mistakes scripts make most, from the error they raise. */
+function scriptHint(said: string): string | undefined {
+  if (/has been deleted/i.test(said)) return "translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on: use the shape they return, and call .clone() first on a shape you need again.";
+  if (/sketchOnPlane is not a function/.test(said)) return 'Finish the drawing first: draw(...).lineTo(...).close() or .done(), then .sketchOnPlane("XY", z).';
+  if (/extrude is not a function|revolve is not a function|loftWith is not a function/.test(said)) return 'A 2D drawing needs a plane first: drawRectangle(w, h).sketchOnPlane("XY", z).extrude(h).';
+  const missing = /ReferenceError: (\w+) is not defined/.exec(said);
+  if (missing) return `${missing[1]} is not in scope. Only replicad's exports (drawRectangle, drawCircle, draw, makeBox, makeCylinder, ...), base, params and at are.`;
+  if (/is not a function/.test(said)) return "That method does not exist on this kind of object in replicad. Drawings: translate, rotate, sketchOnPlane. Sketches: extrude, revolve, loftWith. Solids: fuse, cut, intersect, translate, rotate, mirror, fillet, chamfer, shell.";
+  if (/font/i.test(said)) return 'Text uses the loaded default font: drawText("ABC", { fontSize: 8 }), with no font family.';
+  return undefined;
+}
+
 /** A plain sentence for a step that failed. Kernel messages never reach the person: they mean nothing to them. */
 function explain(e: unknown, f: Feature): string {
   if (e instanceof StepError) return e.message;
   switch (f.kind) {
-    case "script":
+    case "script": {
       // Read by the agent that wrote the code, so it can fix it.
-      return `The script failed: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`;
+      const said = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      const hint = scriptHint(said);
+      return `The script failed: ${said}${hint ? ` ${hint}` : ""}`;
+    }
     case "fillet":
       return `A ${f.r} mm fillet does not fit on those edges.`;
     case "chamfer":
@@ -757,6 +800,8 @@ function explain(e: unknown, f: Feature): string {
     case "lbracket":
     case "disc":
       return "That size does not make a part. Try other numbers.";
+    case "rotate":
+      return "The part could not be turned that way.";
     case "extrude":
       return f.dist < 0 ? "That cut does not work there. Try a smaller depth." : "That extrude does not work there. Try a smaller distance.";
     default:
@@ -1283,7 +1328,9 @@ export class KernelCore implements Kernel {
           hit.owner = prev.owner;
         } else {
           hit.sigs = faceSigs(hit.shape);
-          hit.owner = inheritOwners(prev?.sigs && prev.owner ? { sigs: prev.sigs, owner: prev.owner } : null, hit.sigs, i);
+          // A turn moves every face but makes none: each keeps its maker. The copy keeps the faces in order.
+          const turned = f.kind === "rotate" && hit.status.ok && prev?.owner && prev.owner.length === hit.sigs.length;
+          hit.owner = turned ? [...prev!.owner!] : inheritOwners(prev?.sigs && prev.owner ? { sigs: prev.sigs, owner: prev.owner } : null, hit.sigs, i);
         }
       }
       shape = hit.shape;

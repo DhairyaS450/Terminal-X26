@@ -137,6 +137,9 @@ export function chipsFor(c: Command): string[] {
     case "move":
       out.push("move", target(c.target), `${n(c.dist)} ${c.dir}`);
       break;
+    case "rotate":
+      out.push("rotate", c.target ? target(c.target) : "the part", `${n(c.deg)}°`, c.target ? null : `about ${(c.axis ?? "z").toUpperCase()}`);
+      break;
     case "undo":
       out.push("undo", (c.n ?? 1) > 1 ? `${c.n} steps` : null);
       break;
@@ -164,6 +167,9 @@ export function chipsFor(c: Command): string[] {
       break;
     case "spin":
       out.push("spin", c.on ? "on" : "off");
+      break;
+    case "orbit":
+      out.push("turn view", c.dir, `${n(c.deg ?? 45)}°`);
       break;
     case "inspect":
       out.push("ask", QUESTION[c.q], c.material ? materialName(c.material) : null, c.bed?.length ? `bed ${c.bed.map(n).join(" × ")}` : null);
@@ -201,6 +207,7 @@ export function usesPointer(c: Command): boolean {
     case "edit":
     case "delete":
     case "move":
+    case "rotate":
     case "pattern":
     case "cpattern":
       // "delete this", "make this hole M5": the step under the mouse.
