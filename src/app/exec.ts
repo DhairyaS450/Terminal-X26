@@ -2,6 +2,7 @@
 // tools, fast intents and hooks all arrive here as an ExecRequest and leave
 // as the same results, so nothing can behave differently by route.
 
+import { buildAiRequest, commandsFromAi } from "../core/ai";
 import { parse } from "../core/parser";
 import type { ExecRequest, PartSummary, WireFile, WireResult } from "../core/protocol";
 import { summarize } from "../core/protocol";
@@ -11,7 +12,8 @@ import { chipsFor, flashLabel, usesPointer } from "./chips";
 import { deliver } from "./files";
 import { KERNEL_TIMEOUT, START_FAILED } from "../kernel/client";
 import { clockCommand, countSentence, stopRace } from "./race";
-import { getViewport, session } from "./runtime";
+import { interpret } from "./ai";
+import { getViewport, pointerSummary, session } from "./runtime";
 import type { Origin } from "./store";
 import type { ViewportApi } from "./viewport-api";
 import { busy, closeCard, newId, pushTranscript, setBar, setView, showCard, toast, useApp } from "./store";
@@ -38,6 +40,12 @@ const CAN_SEND: ReadonlySet<string> = new Set(["agent"]);
 const HELP = /^(?:help|help me|what can i say|what do i say|what can you do|show (?:me )?what i can say|(?:show|open) (?:the )?(?:help|list|cheat sheet|commands))$/;
 const HIDE_HELP = /^(?:(?:hide|close) (?:the )?(?:help|list|cheat sheet|commands))$/;
 const QUIET_TYPES: ReadonlySet<string> = new Set(["view", "display", "section", "zoom", "spin", "select"]);
+/**
+ * Where a sentence the parser cannot read is handed to the AI: words typed or
+ * dictated into the command bar. The VoiceOS agent already is a model, and the
+ * hook must leave sentences meant for other apps alone.
+ */
+const AI_SOURCES: ReadonlySet<string> = new Set(["typed", "dictation"]);
 
 /**
  * Agent tools and fast intents arrive after a model has thought about the
@@ -324,10 +332,30 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
   }
   if (show && origin !== "click" && (text || commands)) countSentence(heardAt);
 
+  let ptr: PointerContext | undefined;
+  let viaAi = false;
   if (!commands) {
     const parsed = parse(text);
-    if (!parsed.ok || !parsed.commands.length) {
-      const say = parsed.hint ?? (text ? NOT_A_COMMAND : "Say or type a command.");
+    let say = parsed.hint ?? (text ? NOT_A_COMMAND : "Say or type a command.");
+    if (parsed.ok && parsed.commands.length) commands = parsed.commands;
+    else if (text && AI_SOURCES.has(req.source)) {
+      // The pointer and the part as they were when the words came in: the model takes a second or two.
+      ptr = pointerFor(req, text, opts);
+      const request = buildAiRequest(text, safeSummary(), pointerSummary());
+      if (show) setBar({ phase: "running", id, origin, text, chips: ["AI"], ok: true, say: "", ms: null, working: "Asking the AI" });
+      const reply = await interpret(request);
+      if (reply.ok) {
+        const out = commandsFromAi(reply);
+        if (out.ok) {
+          commands = out.commands;
+          viaAi = true;
+        } else say = out.say;
+      } else if (reply.error !== "not_configured") {
+        // No AI set up: the parser's own answer stands. Anything else is worth saying.
+        say = reply.message;
+      }
+    }
+    if (!commands) {
       const ms = elapsed();
       if (show) {
         setBar({ phase: "done", id, origin, text, chips: [], ok: false, say, ms, working: "" });
@@ -335,10 +363,11 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
       }
       return { results: [{ ok: false, type: "unknown", say, changed: false }], state: safeSummary() };
     }
-    commands = parsed.commands;
   }
 
   let chips = commands.flatMap(chipsFor);
+  // Shown, so the person knows a model read their words and not the parser.
+  if (viaAi) chips = ["AI", ...chips];
   const shown = text || chips.join(" ");
   // The last answer's card stays until the new one replaces it: closing it first would move the part twice.
   if (show) setBar({ phase: "running", id, origin, text: shown, chips, ok: true, say: "", ms: null, working: workingWord(commands) });
@@ -348,7 +377,7 @@ async function execNow(req: ExecRequest & { at?: number }, opts: ExecOptions): P
   let results: ExecResult[] = [];
   let card: ExecResult["card"];
   try {
-    const ptr = pointerFor(req, text, opts);
+    ptr ??= pointerFor(req, text, opts);
     try {
       results = await session.run(commands, ptr);
     } catch (e) {

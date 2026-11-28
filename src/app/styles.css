@@ -554,6 +554,161 @@ kbd {
   display: none;
 }
 
+.text-button,
+.primary-button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid var(--line-2);
+  background: var(--panel-3);
+  transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+
+.text-button:hover:not(:disabled) {
+  border-color: var(--faint);
+}
+
+.primary-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1203;
+}
+
+.text-button:disabled,
+.primary-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.link-button,
+.ai-field small a {
+  color: var(--select);
+  font-size: inherit;
+  text-decoration: none;
+}
+
+.link-button:hover,
+.ai-field small a:hover {
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------------------------ ai settings */
+
+.ai-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 6, 8, 0.6);
+  animation: pop var(--fast) var(--ease);
+}
+
+.ai-dialog {
+  width: min(460px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 16px 18px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 2px;
+}
+
+.ai-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-bottom: 6px;
+}
+
+.ai-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ai-head p {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ai-field {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ai-field > span {
+  font-weight: 500;
+}
+
+.ai-field small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ai-field input,
+.ai-field select {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.ai-field input:focus,
+.ai-field select:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
+.ai-field input:disabled,
+.ai-field select:disabled {
+  opacity: 0.55;
+}
+
+.ai-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.ai-status {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-control);
+  font-size: 12px;
+  background: var(--select-soft);
+  color: var(--text);
+}
+
+.ai-status[data-tone="ok"] {
+  background: var(--ok-soft);
+}
+
+.ai-status[data-tone="bad"] {
+  background: var(--bad-soft);
+}
+
+.ai-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+}
+
 /* ------------------------------------------------------------------ steps */
 
 .steps {

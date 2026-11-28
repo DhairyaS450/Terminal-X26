@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { interpret, listModels, publicConfig, saveConfig, validateInterpret } from "./ai.mjs";
 
 export const DEFAULT_PORT = 4517;
 export const HUB_HEADER = "x-spoken-parts";
@@ -788,6 +789,7 @@ export function startHub(options = {}) {
       exportDir,
       url: appUrl,
       appBuilt: dev || fs.existsSync(path.join(distDir, "index.html")),
+      ai: publicConfig().ready,
       root: PROJECT,
       protocol: PROTOCOL,
       build: BUILD,
@@ -1016,6 +1018,42 @@ export function startHub(options = {}) {
     }
   }
 
+  /** Reads a small JSON body. Answers the request itself and resolves undefined when the body is no good. */
+  async function readJson(req, res) {
+    const read = await readBody(req, 256 * 1024, 1024 * 1024);
+    if (!read.ok) {
+      if (read.reason === "aborted") return undefined;
+      if (read.hangUp) hangUpAfter(req, res);
+      sendJson(res, 413, { ok: false, error: "bad_request", message: "The request is too large." }, read.hangUp ? { Connection: "close" } : {});
+      return undefined;
+    }
+    try {
+      return JSON.parse(read.body.toString("utf8"));
+    } catch {
+      sendJson(res, 400, { ok: false, error: "bad_request", message: "The body is not valid JSON." });
+      return undefined;
+    }
+  }
+
+  /**
+   * The model fallback: the tab sends a sentence its parser could not read, as
+   * a ready prompt (src/core/ai.ts); this asks the configured endpoint and
+   * returns the tool calls.
+   */
+  async function handleInterpret(req, res) {
+    const body = await readJson(req, res);
+    if (body === undefined) return;
+    const checked = validateInterpret(body);
+    if (!checked.ok) {
+      sendJson(res, 400, { ok: false, error: "bad_request", message: checked.message });
+      return;
+    }
+    const t0 = Date.now();
+    const { status, reply } = await interpret(checked);
+    log(`interpret -> ${reply.ok ? reply.calls.map((c) => c.name).join(", ") || "no tool" : `${reply.error}: ${reply.message}`} (${Date.now() - t0}ms)`);
+    sendJson(res, status, reply);
+  }
+
   async function handleApi(req, res, url) {
     if (req.headers[HUB_HEADER] !== "1" || !localRequest(req)) {
       await refuse(req, res, 403, { ok: false, error: "forbidden", message: `Calls to the hub need the ${HUB_HEADER}: 1 header and a local origin.` });
@@ -1037,6 +1075,30 @@ export function startHub(options = {}) {
     if (route === "/api/mark") {
       if (req.method !== "POST") return wrongMethod("POST");
       await handleMark(req, res);
+      return;
+    }
+    if (route === "/api/interpret") {
+      if (req.method !== "POST") return wrongMethod("POST");
+      await handleInterpret(req, res);
+      return;
+    }
+    if (route === "/api/ai") {
+      if (req.method === "GET") {
+        sendJson(res, 200, publicConfig());
+        return;
+      }
+      if (req.method !== "POST") return wrongMethod("GET, POST");
+      const body = await readJson(req, res);
+      if (body === undefined) return;
+      const saved = saveConfig(body);
+      if (saved.ok) log(`ai settings saved (${saved.config.ready ? `${saved.config.model} at ${saved.config.baseUrl}` : "not ready"})`);
+      sendJson(res, saved.ok ? 200 : 400, saved.ok ? saved.config : { ok: false, error: "bad_request", message: saved.message });
+      return;
+    }
+    if (route === "/api/ai/models") {
+      if (req.method !== "GET") return wrongMethod("GET");
+      const { status, reply } = await listModels();
+      sendJson(res, status, reply);
       return;
     }
     if (route === "/api/files") {
@@ -1289,6 +1351,16 @@ export function startHub(options = {}) {
         fs.mkdirSync(exportDir, { recursive: true });
       } catch (err) {
         log(`could not create the export folder ${exportDir}: ${err?.message ?? err}`);
+      }
+      {
+        const ai = publicConfig();
+        log(
+          ai.disabledByEnv
+            ? "AI fallback: off (SPOKEN_PARTS_AI=off)"
+            : ai.ready
+              ? `AI fallback: ${ai.model} at ${ai.baseUrl}, for sentences the parser cannot read`
+              : "AI fallback: not set up (Settings -> AI in the app)",
+        );
       }
 
       pingTimer = setInterval(heartbeat, pingMs);
