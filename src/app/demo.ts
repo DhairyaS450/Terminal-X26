@@ -8,6 +8,7 @@ import type { Command, Process } from "../core/types";
 import { chipsFor } from "./chips";
 import { handleExec } from "./exec";
 import type { TranscriptEntry } from "./store";
+import { session } from "./runtime";
 import { closeCard, newId, setBar, toast, useApp } from "./store";
 
 export interface DemoStep {
@@ -74,8 +75,13 @@ export async function loadCheckpoint(n: number): Promise<boolean> {
   const steps = DEMO_STEPS.slice(0, n);
   if (!steps.length) return false;
   const t0 = performance.now();
+  // A checkpoint refills the open part in place (reset, then create), so pressing it again and
+  // again does not fill the parts shelf. The other parts on the shelf are kept.
+  const reset: Command[] = session.features.length ? [{ type: "reset" }] : [];
   // Silent: this is stage machinery, not a sentence, and does not count for the clock.
-  const out = await handleExec({ source: "typed", commands: [...steps.map((s) => s.command), ...CLEAN_VIEW] }, { silent: true, origin: "demo" });
+  const out = await handleExec({ source: "typed", commands: [...reset, ...steps.map((s) => s.command), ...CLEAN_VIEW] }, { silent: true, origin: "demo" });
+  const off = reset.length;
+  out.results = out.results.slice(off);
   const failed = out.results.find((r) => !r.ok);
   if (failed) {
     toast(`Checkpoint ${n} did not build. ${failed.say}`, "bad");

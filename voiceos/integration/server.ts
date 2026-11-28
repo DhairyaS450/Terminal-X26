@@ -40561,7 +40561,7 @@ function hubUrl() {
 function projectRoot() {
   const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return true ? "C:\\Users\\GRAPE\\coding\\Terminal-X26\\.claude\\worktrees\\ai-natural-language-commands-14c3e5" : "";
+  return true ? "C:\\Coding\\spoken-parts" : "";
 }
 function howToStart(root) {
   const folder = root?.trim() || projectRoot();
