@@ -98,7 +98,8 @@ function startHub() {
   const log = [];
   const child = spawn(process.execPath, [join(ROOT, "server", "hub.mjs"), "--port", String(PORT)], {
     cwd: ROOT,
-    env: { ...process.env, SPOKEN_PARTS_EXPORT_DIR: EXPORTS, SPOKEN_PARTS_NO_OPEN: "1" },
+    // The model fallback is off: the e2e checks what the parser alone makes of each sentence.
+    env: { ...process.env, SPOKEN_PARTS_EXPORT_DIR: EXPORTS, SPOKEN_PARTS_NO_OPEN: "1", SPOKEN_PARTS_AI: "off" },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });

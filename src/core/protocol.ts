@@ -174,6 +174,8 @@ export interface HubStatus {
   build?: string;
   /** Process id of the hub, so `npm start` can replace an older one. */
   pid?: number;
+  /** True when an AI endpoint is set up and switched on for sentences the parser cannot read. */
+  ai?: boolean;
 }
 
 // WebSocket, path /ws. JSON text frames.
@@ -206,5 +208,9 @@ export type HubToBrowser =
 //   POST /api/quit                        -> { ok: true }          (stops the hub; `npm start` uses it to replace an older hub)
 // A command that timed out is never run later: while the tab has not answered it, new execs get
 // { ok: false, error: "busy" } at once, and requests still queued behind it are dropped.
+//   POST /api/interpret body AiRequest (src/core/ai.ts)           -> AiReply   (the model fallback: asks the AI endpoint which tools a sentence means)
+//   GET  /api/ai                          -> AiConfig   (the AI endpoint settings, never the key)
+//   POST /api/ai      body AiConfigPatch                          -> AiConfig   (saves them to ~/.spoken-parts/ai.json)
+//   GET  /api/ai/models                   -> { ok: true, models: string[] }   (what the endpoint offers, from its GET /models)
 //   POST /api/mark    body { speechMs?: number }                   -> { ok: true, tabs: number }   (forwards a "mark" to the active tab; never waits)
 // A missing header or a foreign Origin/Host answers HTTP 403 { ok: false, error: "forbidden", message }.

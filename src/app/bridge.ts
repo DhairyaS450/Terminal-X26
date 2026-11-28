@@ -2,10 +2,10 @@
 // The app is complete without it: when the hub is down this only keeps
 // trying quietly in the background.
 
-import type { BrowserToHub, HubToBrowser, PointerSummary, TabStatus } from "../core/protocol";
+import type { BrowserToHub, HubToBrowser, TabStatus } from "../core/protocol";
 import type { ExecOutcome } from "./exec";
 import { handleExec, markPointer, runVoice, safeSummary, voiceTwin } from "./exec";
-import { getHover, getViewport } from "./runtime";
+import { pointerSummary } from "./runtime";
 import { toast, useApp } from "./store";
 
 const MIN_GAP_MS = 250;
@@ -34,20 +34,6 @@ function tabId(): string {
 
 function send(msg: BrowserToHub): void {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
-}
-
-function pointerSummary(): PointerSummary | null {
-  const hover = getHover();
-  const vp = getViewport();
-  if (!hover?.pick || !vp) return null;
-  const sel = vp.getSelection();
-  return {
-    kind: hover.pick.kind,
-    desc: hover.label || hover.pick.kind,
-    point: hover.pick.point,
-    selectedFaces: sel.faces.length,
-    selectedEdges: sel.edges.length,
-  };
 }
 
 function status(): TabStatus {

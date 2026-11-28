@@ -237,6 +237,30 @@ and Gmail through VoiceOS, which a web page never could.
 "This" means what is under the cursor; "these" means your selection. All sizes
 are millimetres ("mil" and "mm" both work).
 
+## AI for free wording (optional)
+
+The parser runs first and stays instant. A sentence typed or dictated into the
+command bar that it cannot read ("round off the sharp bits a little", "在中间打一个M4的孔")
+goes to a language model, which answers by calling the same tools the VoiceOS
+agent uses (`src/core/tools.ts`). Those calls become ordinary commands, shown
+with an **AI** chip. The VoiceOS hook never uses it, so sentences meant for
+other apps are still left alone.
+
+Any OpenAI-compatible endpoint works, through one client (`server/ai.mjs`).
+Open **Settings -> AI for free wording -> Set up** and pick a provider:
+OpenAI, Google Gemini, Anthropic Claude, OpenRouter, Groq, DeepSeek, Mistral,
+xAI, Together, Qwen, Moonshot, Zhipu, SiliconFlow, Ollama and LM Studio are
+filled in (`src/core/ai-presets.json`), or choose **Custom endpoint** for your
+own server. Paste a key, press **Load models**, pick one and press **Test**.
+For a model that cannot call tools, set **Tool calling** to **JSON prompt**.
+
+The hub keeps the settings and the key in `~/.spoken-parts/ai.json`; the page
+never sees the key. A preset also reads its provider's usual variable
+(`OPENAI_API_KEY`, `GEMINI_API_KEY`, ...). Environment variables override the
+file: `SPOKEN_PARTS_AI_PRESET`, `SPOKEN_PARTS_AI_BASE_URL`,
+`SPOKEN_PARTS_AI_MODEL`, `SPOKEN_PARTS_AI_KEY`, and `SPOKEN_PARTS_AI=off`
+turns it off. With nothing set up, the app behaves exactly as before.
+
 ## Tests
 
 Only the two ends of the chain are tested: what goes in (a sentence, the
