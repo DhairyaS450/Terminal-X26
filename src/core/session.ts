@@ -30,7 +30,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 const KIND_NAME: Record<FeatureKind, string> = {
   plate: "plate", lbracket: "bracket", disc: "disc", extrude: "extrude", hole: "hole", slot: "slot", pocket: "pocket",
-  pattern: "pattern", cpattern: "pattern", fillet: "fillet", chamfer: "chamfer", grid: "hole grid", script: "script",
+  pattern: "pattern", cpattern: "pattern", fillet: "fillet", chamfer: "chamfer", grid: "hole grid", script: "script", rotate: "rotation",
 };
 /** The longest script a step may hold, in characters. */
 const SCRIPT_MAX = 20000;
@@ -691,6 +691,8 @@ export class Session implements SessionApi {
       }
       case "move":
         return this.move(cmd, ptr);
+      case "rotate":
+        return this.rotate(cmd, ptr);
       case "undo":
         return this.undo(Math.max(1, cmd.n ?? 1));
       case "redo":
@@ -737,6 +739,11 @@ export class Session implements SessionApi {
         return this.ui(cmd.type, { ui: "zoom", dir: cmd.dir }, cmd.dir === "in" ? "Zoomed in." : "Zoomed out.");
       case "spin":
         return this.ui(cmd.type, { ui: "spin", on: cmd.on }, cmd.on ? "Spinning." : "Stopped.");
+      case "orbit": {
+        this.need();
+        const deg = cmd.deg ?? ORBIT_DEFAULT;
+        return this.ui(cmd.type, { ui: "orbit", dir: cmd.dir, deg }, `Turned the view ${mm(deg)}° ${cmd.dir === "left" || cmd.dir === "right" ? `to the ${cmd.dir}` : cmd.dir}.`);
+      }
       case "select": {
         if (cmd.what === "clear") return this.ui(cmd.type, { ui: "clearSelection" }, "Selection cleared.");
         const g = this.need();
@@ -1409,6 +1416,12 @@ export class Session implements SessionApi {
           said = `${step}: grid ${k === "dia" ? "hole size" : "pitch"} is now ${mm(val)}.`;
           return { ...f, [k]: val };
         }
+        case "rotate": {
+          const ang = turnOf(cmd.value !== undefined ? cmd.value : f.ang + (cmd.delta ?? 0));
+          if (ang === 0) throw new Oops(`That turns step ${this.stepNo(f)} all the way back. Say "delete step ${this.stepNo(f)}" to take the turn out.`);
+          said = `${step}: the part is now turned ${mm(ang)}° about ${f.axis.toUpperCase()}.`;
+          return { ...f, ang };
+        }
         case "script": {
           const names = Object.keys(f.params);
           if (!names.length) throw new Oops(`${step}, the ${f.name} script, has no params to change. Add a new script step instead.`);
@@ -1453,6 +1466,38 @@ export class Session implements SessionApi {
     } else if (f.kind === "slot" || f.kind === "pocket") moved = { ...f, at: shift(f.at) };
     else throw new Oops("That step cannot be moved.");
     return this.commit("move", this.features.map((x) => (x.id === f.id ? moved : x)), () => `Moved ${mm(cmd.dist)} ${cmd.dir}.`);
+  }
+
+  /**
+   * "Rotate the part 90 about X": a step of its own, so it reruns when an earlier step changes and undoes
+   * like any other. Two turns about the same axis in a row become one. "Rotate the slot 30" spins a slot
+   * or pocket in place instead.
+   */
+  private async rotate(cmd: Extract<Command, { type: "rotate" }>, ptr: PointerContext): Promise<ExecResult> {
+    if (!this.features.length) throw new Oops(START_HINT);
+    if (cmd.target) {
+      const picked = this.targets(cmd.target, ptr).map((x) => this.sourceOf(x));
+      const f = picked.find((x): x is SlotFeature | PocketFeature => x.kind === "slot" || x.kind === "pocket");
+      if (!f) throw new Oops('Only a slot or a pocket turns in place. Say "rotate the part 90" to turn the whole part.');
+      const ang = turnOf(f.ang + cmd.deg);
+      const name = f.kind === "slot" ? "slot" : f.depth === undefined ? "cutout" : "pocket";
+      return this.commit("rotate", this.features.map((x) => (x.id === f.id ? { ...f, ang } : x)), () => `Step ${this.stepNo(f)}: the ${name} is now at ${mm(ang)}°.`);
+    }
+    const axis = cmd.axis ?? "z";
+    const deg = turnOf(cmd.deg);
+    if (deg === 0) throw new Oops("A full turn leaves the part where it is. Say how many degrees, like rotate it 90.");
+    const last = this.features[this.features.length - 1];
+    let next: Feature[];
+    let total = deg;
+    if (last.kind === "rotate" && last.axis === axis) {
+      total = turnOf(last.ang + deg);
+      next = total === 0 ? this.features.slice(0, -1) : [...this.features.slice(0, -1), { ...last, ang: total }];
+    } else next = [...this.features, { id: this.id(), kind: "rotate", axis, ang: deg }];
+    return this.commit("rotate", next, (_steps, g) => {
+      if (total === 0) return "Turned back the way it was.";
+      const size = g ? ` It is now ${mm(g.max[0] - g.min[0])} × ${mm(g.max[1] - g.min[1])} × ${mm(g.max[2] - g.min[2])} mm.` : "";
+      return `Turned the part ${mm(Math.abs(deg))}° ${deg > 0 ? "counterclockwise" : "clockwise"} about ${axis.toUpperCase()}.${size}`;
+    });
   }
 
   // ---------------------------------------------------------------- history
@@ -1632,6 +1677,16 @@ const TOO_BIG = 5000;
 /** Copies a pattern may make: more than this takes the kernel well over the time a spoken command may take. */
 const PATTERN_MAX = 400;
 const CIRCLE_MAX = 120;
+/** Degrees the view turns when no amount is said. */
+const ORBIT_DEFAULT = 45;
+
+/** An angle in degrees as it is kept: in (-180, 180], so a quarter turn back is -90 and a full turn is 0. */
+function turnOf(deg: number): number {
+  let a = deg % 360;
+  if (a > 180) a -= 360;
+  if (a <= -180) a += 360;
+  return round(a, 0.001) || 0;
+}
 
 /** Numbers can come from any route, typed JSON included: refuse the ones no part can use before anything is built. */
 function checkNumbers(cmd: Command): void {
@@ -1639,7 +1694,7 @@ function checkNumbers(cmd: Command): void {
     if (typeof v === "number") {
       if (!Number.isFinite(v)) throw new Oops("I did not get a usable number there. Say it again with the size.");
       // Counts and angles have their own limits below; sizes in millimetres stop at a few metres.
-      if (Math.abs(v) > TOO_BIG && !/^(n|nx|ny|count|step|ang)$/.test(key)) throw new Oops(`${num(v, 0)} is more than 5 metres. Spoken Parts makes plates and brackets; use a size under ${TOO_BIG}.`);
+      if (Math.abs(v) > TOO_BIG && !/^(n|nx|ny|count|step|ang|deg)$/.test(key)) throw new Oops(`${num(v, 0)} is more than 5 metres. Spoken Parts makes plates and brackets; use a size under ${TOO_BIG}.`);
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
   };
@@ -1672,6 +1727,13 @@ function checkNumbers(cmd: Command): void {
       return;
     case "move":
       positive(cmd.dist, "distance");
+      return;
+    case "rotate":
+      if (!cmd.deg) throw new Oops("By how many degrees? Say something like rotate it 90.");
+      if (Math.abs(cmd.deg) > 3600) throw new Oops("That is more than ten full turns. Say an angle under 360 degrees.");
+      return;
+    case "orbit":
+      if (cmd.deg !== undefined && !(cmd.deg > 0 && cmd.deg <= 360)) throw new Oops("Turn the view by an angle from 1 to 360 degrees.");
       return;
     case "undo":
     case "redo":

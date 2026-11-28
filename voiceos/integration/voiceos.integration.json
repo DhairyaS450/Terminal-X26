@@ -533,7 +533,7 @@
           },
           "feature": {
             "type": "string",
-            "description": "Which step when no step number is given: \"last\" (most recent step; default), \"pointer\" (the step that made what the user is pointing at or has selected: \"this\"), \"this hole\" (the pointed hole), or the most recent step of a kind: hole, slot, pocket, fillet, chamfer, pattern, extrude, grid, script."
+            "description": "Which step when no step number is given: \"last\" (most recent step; default), \"pointer\" (the step that made what the user is pointing at or has selected: \"this\"), \"this hole\" (the pointed hole), or the most recent step of a kind: hole, slot, pocket, fillet, chamfer, pattern, extrude, grid, script, rotate."
           },
           "all": {
             "type": "boolean",
@@ -605,6 +605,57 @@
       }
     },
     {
+      "name": "rotate_part",
+      "title": "Rotate the part",
+      "description": "Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says \"rotate the part 90 degrees\", \"turn it 45 clockwise\", \"rotate it 90 about X\", \"lay it on its side\", \"stand it up on end\", \"rotate the slot 30 degrees\" or \"turn this pocket 90\". To only look from another side, use set_view instead.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "degrees": {
+            "type": "number",
+            "description": "How far to turn, in degrees. Positive is counterclockwise looking down the axis from its positive end (from above, for Z); negative, or direction \"clockwise\", turns the other way. \"Lay it on its side\" is 90 about X; \"stand it up on end\" is 90 about Y."
+          },
+          "axis": {
+            "type": "string",
+            "description": "The axis to turn the whole part about: \"z\" (default; up, so the part turns flat on the ground), \"x\" (along its length: tips it forward or back) or \"y\" (along its width: tips it left or right). Not used for a slot or pocket.",
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "description": "\"counterclockwise\" (default) or \"clockwise\", looking down the axis from its positive end. Leave out when degrees already carries the sign.",
+            "enum": [
+              "counterclockwise",
+              "clockwise"
+            ]
+          },
+          "feature": {
+            "type": "string",
+            "description": "What to turn: \"part\" (the whole part; default), or a slot or pocket spun in place: \"pointer\" (the one the user points at: \"rotate this slot\"), \"last\" (the newest slot or pocket) or the newest \"slot\" or \"pocket\". \"pointer\" means whatever the user is pointing at or has selected in the Spoken Parts tab (what they call \"this\", \"here\" or \"these\"). The app resolves it, so never ask for coordinates.",
+            "enum": [
+              "part",
+              "pointer",
+              "last",
+              "slot",
+              "pocket"
+            ]
+          },
+          "step": {
+            "type": "integer",
+            "description": "Or the step number of the slot or pocket to spin in place, as shown in the step list.",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "degrees"
+        ]
+      }
+    },
+    {
       "name": "history",
       "title": "Undo, redo or go back",
       "description": "Step through the history of the part in Spoken Parts: undo, redo, jump back to an earlier step, or clear the part and start over. Use when the user says \"undo\", \"undo that twice\", \"redo\", \"go back to step 3\", \"go back to before the fillet\" or \"start over\". Instant, and itself undoable.",
@@ -646,7 +697,8 @@
               "pattern",
               "extrude",
               "grid",
-              "script"
+              "script",
+              "rotate"
             ]
           }
         },
@@ -658,7 +710,7 @@
     {
       "name": "set_view",
       "title": "Change the view",
-      "description": "Change how the part is shown in Spoken Parts without changing the part: camera view, display style, section cut, zoom or turntable spin. Use when the user says \"top view\", \"show me the front\", \"flip it over\", \"zoom to fit\", \"wireframe\", \"x-ray\", \"show dimensions\", \"section through the middle\", \"zoom in\" or \"spin it\". Give at least one of view, display, section, zoom or spin.",
+      "description": "Change how the part is shown in Spoken Parts without changing the part: camera view, turning the view by an angle, display style, section cut, zoom or turntable spin. Use when the user says \"top view\", \"show me the front\", \"flip it over\", \"rotate the view 45 to the left\", \"turn the camera 90 right\", \"tilt the view up\", \"zoom to fit\", \"wireframe\", \"x-ray\", \"show dimensions\", \"section through the middle\", \"zoom in\" or \"spin it\". Give at least one of view, rotate, display, section, zoom or spin. To turn the part itself, use rotate_part.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -676,6 +728,20 @@
               "flip",
               "fit"
             ]
+          },
+          "rotate": {
+            "type": "string",
+            "description": "Turn the view around the part, the way the part should turn on screen: \"left\" or \"right\" about the vertical, \"up\" (its near side comes up, so more of the underside shows) or \"down\" (more of the top shows). Applied after view.",
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ]
+          },
+          "degrees": {
+            "type": "number",
+            "description": "With rotate: how far, in degrees. Leave out for 45."
           },
           "display": {
             "type": "string",
@@ -897,7 +963,7 @@
     {
       "name": "run_script",
       "title": "Build with a script",
-      "description": "Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, curved or lofted shapes, text, or a whole new part of any shape, for example \"add a gusset to the bracket\", \"put four 6 mm standoffs on it\", \"make a round boss here 10 high\". The code is the body of a function: every replicad export is in scope by its own name (drawRectangle, drawCircle, drawRoundedRectangle, draw, makeCylinder, makeBox, makeBaseBox, makeSphere, sketchCircle, sketchRectangle, Plane, ...), plus base (the part so far as a solid, null when there is none), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). It must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. Synchronous only: no async, no imports, no network. Lengths are millimetres; Z is up and the part sits on Z = 0, centred on X and Y. The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem: fix the code and call again. Call look afterwards to check the shape.",
+      "description": "Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example \"add a gusset to the bracket\", \"put four 6 mm standoffs on it\", \"make a round boss here 10 high\" or \"engrave V2 on the top\".\n\nThe code is the body of a synchronous function (no async, no imports, no network) and must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. In scope: every replicad export by its own name, base (the part so far; a copy the code may change), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size and faces, so read it first to know where the top is.\n\nReplicad, as it works here:\n- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText(\"V2\", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).\n- A drawing becomes a solid on a plane: drawing.sketchOnPlane(\"XY\", z).extrude(h). \"XY\": drawing x is X, y is Y, extrudes up +Z from height z. \"XZ\": x is X, y is Z, extrudes toward -Y. \"YZ\": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way (down into the part from the top). sketchOnPlane(\"XZ\").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.\n- Primitives: makeBox([x0, y0, z0], [x1, y1, z1]), makeCylinder(r, h, [x, y, z], [dx, dy, dz]) (base point, then direction; default up), makeSphere(r).\n- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror(\"YZ\"), .fillet(r, (e) => e.inDirection(\"Z\")), .chamfer(d, (e) => e.inDirection(\"Z\")), .shell(t, (f) => f.inPlane(\"XY\", z)) (hollow, with that face open).\n- Text: emboss with base.fuse(drawText(\"V2\", { fontSize: 8 }).sketchOnPlane(\"XY\", top).extrude(0.8)), engrave with base.cut(drawText(...).sketchOnPlane(\"XY\", top).extrude(-1)).\n- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice (\"This object has been deleted\" means this).\n\nThe step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again. Call look afterwards to check the shape.",
       "inputSchema": {
         "type": "object",
         "properties": {

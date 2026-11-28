@@ -311,6 +311,25 @@ export class CameraRig {
     this.fitPose(box, tw.to.az, tw.to.el, pad, tw.to);
   }
 
+  /**
+   * Glide around the part: `turn` radians about the vertical (positive moves
+   * the camera counterclockwise seen from above, that is to its own right, so
+   * the part seems to turn left), `tilt` radians up (positive) or down,
+   * stopping short of the poles. A glide
+   * already running is carried on from where it was heading. With a box the
+   * new angle is framed again; without one the distance and target stay as
+   * the person left them.
+   */
+  orbit(turn: number, tilt: number, box: Box3 | null, pad: number, now: number): void {
+    const cur = this.pose(this.to);
+    const goal = this.tween ? { ...this.tween.to } : { ...cur };
+    const az = goal.az + turn;
+    const el = MathUtils.clamp(goal.el + tilt, -POLE, POLE);
+    const to: Pose = box ? this.fitPose(box, az, el, Math.max(0, pad), { ...goal }) : { ...goal, az, el };
+    // The way round is the one asked for, even for half a turn or more.
+    this.start(to, SIZES.viewTweenMs, now, wrapAngle(goal.az - cur.az) + turn);
+  }
+
   zoom(dir: "in" | "out", now: number): void {
     const cur = this.pose(this.to);
     const factor = dir === "in" ? 1 / 1.5 : 1.5;

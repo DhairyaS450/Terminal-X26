@@ -71,6 +71,13 @@
       },
       "expectedGlanceBlocks": 3
     },
+    "rotate_part": {
+      "args": {
+        "degrees": 90,
+        "axis": "z"
+      },
+      "expectedGlanceBlocks": 3
+    },
     "history": {
       "args": {
         "action": "undo"
@@ -79,7 +86,9 @@
     },
     "set_view": {
       "args": {
-        "view": "iso"
+        "view": "iso",
+        "rotate": "left",
+        "degrees": 30
       },
       "expectedGlanceBlocks": 3
     },

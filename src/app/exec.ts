@@ -40,7 +40,7 @@ const NOT_A_COMMAND = "I did not catch a CAD command in that. Say help to see wh
 const CAN_SEND: ReadonlySet<string> = new Set(["agent"]);
 const HELP = /^(?:help|help me|what can i say|what do i say|what can you do|show (?:me )?what i can say|(?:show|open) (?:the )?(?:help|list|cheat sheet|commands))$/;
 const HIDE_HELP = /^(?:(?:hide|close) (?:the )?(?:help|list|cheat sheet|commands))$/;
-const QUIET_TYPES: ReadonlySet<string> = new Set(["view", "display", "section", "zoom", "spin", "select"]);
+const QUIET_TYPES: ReadonlySet<string> = new Set(["view", "display", "section", "zoom", "spin", "orbit", "select"]);
 /**
  * Where a sentence the parser cannot read is handed to the AI: words typed or
  * dictated into the command bar. The VoiceOS agent already is a model, and the

@@ -879,6 +879,16 @@ async function agentTools(agent) {
   check("a broken script fails with the reason and changes nothing", r.isError && /script failed/i.test(r.text ?? "") && /drawNothing/.test(r.text ?? "") && p.n === 4, short(r.text));
   r = await tool(agent, "run_script", { name: "empty", code: "const a = 1;" });
   check("a script that returns no solid says so", r.isError && /returned nothing/i.test(r.text ?? ""), short(r.text));
+  r = await tool(agent, "run_script", { name: "reuse", code: "const b = makeBox([-30, -5, 4], [-20, 5, 8]); const moved = b.translate(0, 10, 0); return base.fuse(b);" });
+  check("a script that reuses a freed shape is told to clone it", r.isError && /\.clone\(\)/.test(r.text ?? ""), short(r.text));
+
+  // Text: the kernel loads a font, so a script can engrave letters into the top.
+  const solid = (await part()).volume;
+  r = await tool(agent, "run_script", { name: "label", code: 'return base.cut(drawText("V2", { fontSize: 10 }).translate(-28, -4).sketchOnPlane("XY", 4).extrude(-1));' });
+  p = await steps(5);
+  check("run_script engraves text into the top face", !r.isError && p.ok && p.volume < solid - 5 && near(p.max[2], 20, 1e-3), short(r.text), `volume ${solid.toFixed(0)} -> ${p.volume.toFixed(0)}`);
+  await tool(agent, "history", { action: "undo" });
+  p = await steps(4);
 
   // Look: a picture of the part, as an image block, from the iso view.
   r = await tool(agent, "look", { view: "iso" });
@@ -887,6 +897,53 @@ async function agentTools(agent) {
   check("look returns a JPEG picture of the part", !r.isError && img?.mimeType === "image/jpeg" && bytes.length > 2000 && bytes[0] === 0xff && bytes[1] === 0xd8, short(r.text), `${bytes.length} bytes`);
   check("look sends the picture only as an image block", !(r.text ?? "").includes("base64"), short(r.text));
   await shot("T-agent-tools.png");
+
+  // Turning the view: the camera goes a quarter turn around the part, and the part stays as it was.
+  const camera = () => page.evaluate(() => window.spokenParts.viewport.debug.camera());
+  const azimuth = (c) => (Math.atan2(c.position[1] - c.target[1], c.position[0] - c.target[0]) * 180) / Math.PI;
+  const before = await camera();
+  r = await tool(agent, "set_view", { rotate: "left", degrees: 90 });
+  await settled();
+  const after = await camera();
+  const turned = ((azimuth(after) - azimuth(before) + 540) % 360) - 180;
+  p = await part();
+  check("set_view rotate turns the camera 90 degrees around the part", !r.isError && near(turned, 90, 1) && p.n === 4, short(r.text), `turned ${turned.toFixed(1)}°`);
+
+  // Turning the part: a quarter turn about X stands the 80 x 50 x 20 part on its side, set back down, as a step.
+  r = await tool(agent, "rotate_part", { degrees: 90, axis: "x" });
+  p = await steps(5);
+  const size = (q) => q.max.map((v, i) => v - q.min[i]);
+  let sz = size(p);
+  check(
+    "rotate_part turns the part about X and sets it back down",
+    !r.isError && p.ok && p.kinds[4] === "rotate" && near(sz[0], 80, 0.01) && near(sz[1], 20, 0.01) && near(sz[2], 50, 0.01) && near(p.min[2], 0, 1e-3) && near(p.min[1] + p.max[1], 0, 1e-3),
+    short(r.text),
+    `size ${sz.map((v) => v.toFixed(2)).join(" × ")}`,
+  );
+  const owners = await page.evaluate(() => window.spokenParts.session.geometry.faceStep);
+  check("after a turn every face still belongs to the step that made it", owners.includes(0) && owners.includes(2) && owners.includes(3) && !owners.includes(4), short(owners, 300));
+
+  // The same turn said in words joins the one before: one step, half a turn, lying flat again.
+  r = await tool(agent, "run_cad_command", { command: "rotate it 90 degrees about x" });
+  p = await waitFor(20000, async () => {
+    const q = await part();
+    return q.max && near(q.max[2] - q.min[2], 20, 0.01) ? q : null;
+  });
+  sz = p ? size(p) : [];
+  check("a second turn about the same axis joins the first", !r.isError && !!p && p.n === 5 && near(sz[1], 50, 0.01), short(r.text), `size ${sz.map((v) => v.toFixed(2)).join(" × ")}`);
+
+  // A slot spins in place.
+  await tool(agent, "history", { action: "undo", count: 2 });
+  p = await steps(4);
+  r = await tool(agent, "add_cutout", { kind: "slot", length: 16, width: 5, where: "xy", x: -22, y: 0 });
+  p = await steps(5);
+  r = await tool(agent, "rotate_part", { degrees: 90, feature: "slot" });
+  p = await waitFor(20000, async () => {
+    const q = await page.evaluate(() => window.spokenParts.session.features.at(-1));
+    return q?.kind === "slot" && q.ang === 90 ? q : null;
+  });
+  const built = await part();
+  check("rotate_part spins a slot in place", !r.isError && !!p && built.ok && built.n === 5, short(r.text), short(p));
 
 }
 

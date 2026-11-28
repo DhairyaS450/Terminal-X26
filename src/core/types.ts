@@ -176,6 +176,20 @@ export interface ScriptFeature extends FeatureBase {
   at?: Anchor;
 }
 
+/**
+ * The whole part turned about an axis through the middle of its bounding box,
+ * then set back down: centred on X and Y, resting on Z = 0. Every step after it
+ * builds on the turned part.
+ */
+export interface RotateFeature extends FeatureBase {
+  kind: "rotate";
+  axis: Axis;
+  /** Degrees, counterclockwise looking down the axis from its positive end (from above, for Z). */
+  ang: number;
+}
+
+export type Axis = "x" | "y" | "z";
+
 export type Feature =
   | PlateFeature
   | BracketFeature
@@ -189,7 +203,8 @@ export type Feature =
   | FilletFeature
   | ChamferFeature
   | GridFeature
-  | ScriptFeature;
+  | ScriptFeature
+  | RotateFeature;
 
 export type FeatureKind = Feature["kind"];
 
@@ -227,6 +242,9 @@ export interface OnIds {
   face?: number;
   edges?: number[];
 }
+
+/** How the part turns on screen: left and right about the vertical, up and down toward or away from the viewer. */
+export type OrbitDir = "left" | "right" | "up" | "down";
 
 export type ViewName = "top" | "bottom" | "front" | "back" | "left" | "right" | "iso" | "flip" | "fit";
 export type InspectQuestion = "mass" | "size" | "fit" | "wall" | "volume" | "holes" | "summary";
@@ -275,6 +293,11 @@ export type Command =
   | { type: "resize"; dim: BaseDim; value?: number; delta?: number }
   | { type: "delete"; target: FeatureTarget }
   | { type: "move"; target: FeatureTarget; dir: "left" | "right" | "up" | "down"; dist: number }
+  /**
+   * Turn the part itself: with no target, the whole part about `axis` (default Z), as a step of its own;
+   * with a target, a slot or pocket spun in place on its face. Degrees counterclockwise, see RotateFeature.
+   */
+  | { type: "rotate"; deg: number; axis?: Axis; target?: FeatureTarget }
   | { type: "undo"; n?: number }
   | { type: "redo"; n?: number }
   | { type: "goto"; step?: number; before?: FeatureKind }
@@ -284,6 +307,8 @@ export type Command =
   | { type: "section"; on: boolean; axis?: "x" | "y" | "z" }
   | { type: "zoom"; dir: "in" | "out" }
   | { type: "spin"; on: boolean }
+  /** Turn the camera around the part. `dir` is the way the part turns on screen; `deg` defaults to 45. */
+  | { type: "orbit"; dir: OrbitDir; deg?: number }
   | { type: "inspect"; q: InspectQuestion; material?: string; bed?: number[] }
   | { type: "material"; material: string }
   | { type: "kitset"; kit: string }
@@ -406,6 +431,7 @@ export type UiEffect =
   | { ui: "section"; on: boolean; axis: "x" | "y" | "z" }
   | { ui: "zoom"; dir: "in" | "out" }
   | { ui: "spin"; on: boolean }
+  | { ui: "orbit"; dir: OrbitDir; deg: number }
   | { ui: "mark"; at: Vec3; from?: Vec3; to?: Vec3; label: string }
   | { ui: "clearSelection" }
   | { ui: "selectEdges"; edges: number[] };

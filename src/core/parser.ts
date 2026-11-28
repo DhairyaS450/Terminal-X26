@@ -526,6 +526,57 @@ const rules: Rule[] = [
     },
   },
 
+  // ------------------------------------------------------------ rotate: the view by an angle, or the part itself
+  {
+    name: "rotate",
+    words: words(
+      "rotate turn orbit swing tilt view camera deg around about on along axis x y z clockwise counterclockwise anticlockwise counter anti ccw cw",
+      "left right up down by more further lay stand down side end its flat",
+      "slot slots pocket pockets cutout cutouts window windows hole holes step feature number last latest previous",
+      PART_VOCAB,
+    ),
+    run(s) {
+      const it = `(?:it|this|that|the (?:${PART_NOUN}))`;
+      // "Lay it on its side", "stand it up on end": a quarter turn of the part.
+      if (new RegExp(`^lay ${it}(?: down)? on (?:its|the) side$`).test(s)) return { type: "rotate", deg: 90, axis: "x" };
+      if (new RegExp(`^stand ${it} up(?: on (?:its )?end)?$`).test(s)) return { type: "rotate", deg: 90, axis: "y" };
+      const verb = /^(rotate|turn|orbit|swing|tilt)\b/.exec(s);
+      if (!verb) return null;
+      const sc = new Scan(s.slice(verb[0].length));
+      const camera = sc.cut(/\b(?:the )?(?:view|camera)\b/) !== null || verb[1] === "orbit" || verb[1] === "tilt";
+      const way = sc.cut(/\b(?:to the |towards the |to )?(left|right|up|down)\b/);
+      const amount = sc.cut(new RegExp(`(?:by )?${N}(?: deg)?(?: more| further)?`));
+      const deg = amount ? Number(amount[1]) : undefined;
+      const sense = sc.cut(/\b(?:counter ?clockwise|anti ?clockwise|ccw)\b/) ? 1 : sc.cut(/\b(?:clockwise|cw)\b/) ? -1 : 0;
+      const about = sc.cut(/\b(?:around|about|on|along) (?:the )?([xyz])(?: axis)?\b|\b([xyz]) axis\b/);
+      // Only the view turns left, right, up or down; the part turns by an angle about an axis.
+      if (camera || (way && !about && !sense)) {
+        if (about || sense) return null;
+        if (!way) return camera && deg !== undefined ? { hint: "Turn the view which way? Left, right, up or down." } : null;
+        // "Turn it up" is said to a speaker: a bare turn of the view has to say "rotate", "orbit" or "tilt", or how far.
+        if (!camera && verb[1] !== "rotate" && deg === undefined) return null;
+        if (deg !== undefined && !(Math.abs(deg) > 0 && Math.abs(deg) <= 360)) return { hint: "Turn the view by an angle from 1 to 360 degrees." };
+        const back = { left: "right", right: "left", up: "down", down: "up" } as const;
+        const dir = way[1] as keyof typeof back;
+        return deg === undefined ? { type: "orbit", dir } : { type: "orbit", dir: deg < 0 ? back[dir] : dir, deg: Math.abs(deg) };
+      }
+      // "Rotate it", "turn it around": the camera rule's turntable and flip.
+      if (deg === undefined) return null;
+      if (!deg) return { hint: "By how many degrees? Say something like rotate it 90." };
+      const signed = sense === -1 ? -Math.abs(deg) : sense === 1 ? Math.abs(deg) : deg;
+      // "Rotate the slot 30": a slot or pocket spins in place.
+      const kind = kindIn(sc.s);
+      if (kind === "slot" || kind === "pocket") {
+        const target = targetIn(sc);
+        if (about) return { hint: "A slot or pocket only turns in place on its face. Say rotate the slot 30." };
+        return target ? { type: "rotate", deg: signed, target } : null;
+      }
+      if (kind) return { hint: 'Only a slot or a pocket turns in place. Say "rotate the part 90" to turn the whole part.' };
+      const axis = (about?.[1] ?? about?.[2]) as "x" | "y" | "z" | undefined;
+      return axis ? { type: "rotate", deg: signed, axis } : { type: "rotate", deg: signed };
+    },
+  },
+
   // ------------------------------------------------------------ camera: spin, zoom, fit, flip, named views
   {
     name: "camera",
@@ -1234,7 +1285,7 @@ const HARD_SPLIT = /\b(?:and then|then|after that|and after that|next|followed b
 const CLAUSE_START = words(
   "start make create new build begin give add put place drill bore fillet chamfer round radius break deburr extrude pull push raise lower cut sink extend",
   "pattern array repeat duplicate copy export save download send share show hide toggle turn display undo redo revert oops delete remove erase move shift nudge slide",
-  "change set update edit adjust increase decrease reduce lengthen shorten widen thicken top bottom front back rear left right side iso isometric flip zoom spin stop section slice",
+  "change set update edit adjust increase decrease reduce lengthen shorten widen thicken top bottom front back rear left right side iso isometric flip zoom spin stop section slice rotate orbit tilt lay stand",
   "slot hole holes pocket cutout notch how what whats will does is where wheres select deselect clear go use switch reset isolate fit center wireframe xray shaded look view from plate disc lbracket bracket i we",
 );
 /** More soft boundaries than this is not a spoken command, and not worth the search. */

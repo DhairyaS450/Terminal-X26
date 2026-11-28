@@ -1,6 +1,6 @@
 // GENERATED FILE: do not edit.
-// source-hash: affc57bf0a35
-// source-files: src/core/describe.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts
+// source-hash: 9465465c91ff
+// source-files: src/core/describe.ts;src/core/numbers.ts;src/core/parser.ts;src/core/protocol.ts;src/core/standards.ts;src/core/tools.ts;voiceos/src/cards.ts;voiceos/src/glance.ts;voiceos/src/hub.ts;voiceos/src/server.ts;voiceos/src/turnlog.ts
 // Built by voiceos/build.mjs from voiceos/src/server.ts. Change the source, then run "node voiceos/build.mjs".
 // Plain JavaScript with every dependency inlined, in a .ts file because that is what VoiceOS runs: bun server.ts
 import { createRequire as __spokenPartsCreateRequire } from "node:module";
@@ -3268,8 +3268,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path) {
-      let input2 = path;
+    function removeDotSegments(path2) {
+      let input2 = path2;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3343,11 +3343,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path) {
-      if (path === "" || path[0] === "/") {
-        return removeDotSegments(path);
+    function removeDotSegmentsRelative(path2) {
+      if (path2 === "" || path2[0] === "/") {
+        return removeDotSegments(path2);
       }
-      const segments2 = path.split("/");
+      const segments2 = path2.split("/");
       const last = segments2.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3710,8 +3710,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path && path !== "/" ? path : void 0;
+        const path2 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path2 && path2 !== "/" ? path2 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7262,7 +7262,7 @@ var require_dist = __commonJS({
 });
 
 // voiceos/src/server.ts
-import os from "node:os";
+import os2 from "node:os";
 
 // node_modules/zod/v3/helpers/util.js
 var util;
@@ -7638,8 +7638,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path, errorMaps, issueData } = params;
-  const fullPath = [...path, ...issueData.path || []];
+  const { data, path: path2, errorMaps, issueData } = params;
+  const fullPath = [...path2, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7754,11 +7754,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path, key) {
+  constructor(parent, value, path2, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path;
+    this._path = path2;
     this._key = key;
   }
   get path() {
@@ -11713,10 +11713,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path) {
-  if (!path)
+function getElementAtPath(obj, path2) {
+  if (!path2)
     return obj;
-  return path.reduce((acc, key) => acc?.[key], obj);
+  return path2.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -12056,11 +12056,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path, issues) {
+function prefixIssues(path2, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path);
+    iss.path.unshift(path2);
     return iss;
   });
 }
@@ -12522,16 +12522,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path = []) => {
+  const processError = (error63, path2 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else {
-        const fullpath = [...path, ...issue2.path];
+        const fullpath = [...path2, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12570,17 +12570,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path = []) => {
+  const processError = (error63, path2 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else {
-        const fullpath = [...path, ...issue2.path];
+        const fullpath = [...path2, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12619,8 +12619,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path) {
+  const path2 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path2) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28171,11 +28171,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path) {
-  if (path.length === 0) {
+function getDotPath(path2) {
+  if (path2.length === 0) {
     return "object root";
   }
-  return path.reduce((acc, seg, index) => {
+  return path2.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30402,13 +30402,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path = ref.slice(1).split("/").filter(Boolean);
-  if (path.length === 0) {
+  const path2 = ref.slice(1).split("/").filter(Boolean);
+  if (path2.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path[0] === defsKey) {
-    const key = path[1] === void 0 ? void 0 : decodeJSONPointerSegment(path[1]);
+  if (path2[0] === defsKey) {
+    const key = path2[1] === void 0 ? void 0 : decodeJSONPointerSegment(path2[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -34143,11 +34143,11 @@ var Protocol = class {
    *
    * The Protocol object assumes ownership of the Transport, replacing any callbacks that have already been set, and expects that it is the only user of the Transport instance going forward.
    */
-  async connect(transport) {
+  async connect(transport2) {
     if (this._transport) {
       throw new Error("Already connected to a transport. Call close() before connecting to a new transport, or use a separate Protocol instance per connection.");
     }
-    this._transport = transport;
+    this._transport = transport2;
     const _onclose = this.transport?.onclose;
     this._transport.onclose = () => {
       _onclose?.();
@@ -35794,8 +35794,8 @@ var McpServer = class {
    *
    * The `server` object assumes ownership of the Transport, replacing any callbacks that have already been set, and expects that it is the only user of the Transport instance going forward.
    */
-  async connect(transport) {
-    return await this.server.connect(transport);
+  async connect(transport2) {
+    return await this.server.connect(transport2);
   }
   /**
    * Closes the connection.
@@ -37292,6 +37292,51 @@ var rules = [
       return { type: "display", mode: m[2] === "grid" ? "grid" : "dimensions", on };
     }
   },
+  // ------------------------------------------------------------ rotate: the view by an angle, or the part itself
+  {
+    name: "rotate",
+    words: words(
+      "rotate turn orbit swing tilt view camera deg around about on along axis x y z clockwise counterclockwise anticlockwise counter anti ccw cw",
+      "left right up down by more further lay stand down side end its flat",
+      "slot slots pocket pockets cutout cutouts window windows hole holes step feature number last latest previous",
+      PART_VOCAB
+    ),
+    run(s) {
+      const it = `(?:it|this|that|the (?:${PART_NOUN}))`;
+      if (new RegExp(`^lay ${it}(?: down)? on (?:its|the) side$`).test(s)) return { type: "rotate", deg: 90, axis: "x" };
+      if (new RegExp(`^stand ${it} up(?: on (?:its )?end)?$`).test(s)) return { type: "rotate", deg: 90, axis: "y" };
+      const verb = /^(rotate|turn|orbit|swing|tilt)\b/.exec(s);
+      if (!verb) return null;
+      const sc = new Scan(s.slice(verb[0].length));
+      const camera = sc.cut(/\b(?:the )?(?:view|camera)\b/) !== null || verb[1] === "orbit" || verb[1] === "tilt";
+      const way = sc.cut(/\b(?:to the |towards the |to )?(left|right|up|down)\b/);
+      const amount = sc.cut(new RegExp(`(?:by )?${N}(?: deg)?(?: more| further)?`));
+      const deg = amount ? Number(amount[1]) : void 0;
+      const sense = sc.cut(/\b(?:counter ?clockwise|anti ?clockwise|ccw)\b/) ? 1 : sc.cut(/\b(?:clockwise|cw)\b/) ? -1 : 0;
+      const about = sc.cut(/\b(?:around|about|on|along) (?:the )?([xyz])(?: axis)?\b|\b([xyz]) axis\b/);
+      if (camera || way && !about && !sense) {
+        if (about || sense) return null;
+        if (!way) return camera && deg !== void 0 ? { hint: "Turn the view which way? Left, right, up or down." } : null;
+        if (!camera && verb[1] !== "rotate" && deg === void 0) return null;
+        if (deg !== void 0 && !(Math.abs(deg) > 0 && Math.abs(deg) <= 360)) return { hint: "Turn the view by an angle from 1 to 360 degrees." };
+        const back = { left: "right", right: "left", up: "down", down: "up" };
+        const dir = way[1];
+        return deg === void 0 ? { type: "orbit", dir } : { type: "orbit", dir: deg < 0 ? back[dir] : dir, deg: Math.abs(deg) };
+      }
+      if (deg === void 0) return null;
+      if (!deg) return { hint: "By how many degrees? Say something like rotate it 90." };
+      const signed = sense === -1 ? -Math.abs(deg) : sense === 1 ? Math.abs(deg) : deg;
+      const kind = kindIn(sc.s);
+      if (kind === "slot" || kind === "pocket") {
+        const target = targetIn(sc);
+        if (about) return { hint: "A slot or pocket only turns in place on its face. Say rotate the slot 30." };
+        return target ? { type: "rotate", deg: signed, target } : null;
+      }
+      if (kind) return { hint: 'Only a slot or a pocket turns in place. Say "rotate the part 90" to turn the whole part.' };
+      const axis = about?.[1] ?? about?.[2];
+      return axis ? { type: "rotate", deg: signed, axis } : { type: "rotate", deg: signed };
+    }
+  },
   // ------------------------------------------------------------ camera: spin, zoom, fit, flip, named views
   {
     name: "camera",
@@ -37875,7 +37920,7 @@ var HARD_SPLIT = /\b(?:and then|then|after that|and after that|next|followed by|
 var CLAUSE_START = words(
   "start make create new build begin give add put place drill bore fillet chamfer round radius break deburr extrude pull push raise lower cut sink extend",
   "pattern array repeat duplicate copy export save download send share show hide toggle turn display undo redo revert oops delete remove erase move shift nudge slide",
-  "change set update edit adjust increase decrease reduce lengthen shorten widen thicken top bottom front back rear left right side iso isometric flip zoom spin stop section slice",
+  "change set update edit adjust increase decrease reduce lengthen shorten widen thicken top bottom front back rear left right side iso isometric flip zoom spin stop section slice rotate orbit tilt lay stand",
   "slot hole holes pocket cutout notch how what whats will does is where wheres select deselect clear go use switch reset isolate fit center wireframe xray shaded look view from plate disc lbracket bracket i we"
 );
 var MAX_CLAUSES = 12;
@@ -37980,9 +38025,12 @@ var QUESTIONS = ["mass", "size", "fit", "wall", "volume", "holes", "summary"];
 var DIMENSIONS = ["length", "width", "thickness", "height", "diameter"];
 var FORMATS = ["stl", "step", "dxf"];
 var EDIT_PARAMS = ["radius", "diameter", "depth", "distance", "length", "width", "thickness", "spacing", "count", "size", "height", "inset", "angle", "rows", "columns"];
-var EDIT_FEATURES = ["last", "pointer", "hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid"];
+var EDIT_FEATURES = ["last", "pointer", "hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script", "rotate"];
 var POINTED = { by: "pointer" };
-var STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid"];
+var STEP_KINDS = ["hole", "slot", "pocket", "fillet", "chamfer", "pattern", "extrude", "grid", "script", "rotate"];
+var AXES = ["x", "y", "z"];
+var ORBIT_DIRS = ["left", "right", "up", "down"];
+var ROTATE_TARGETS = ["part", "pointer", "last", "slot", "pocket"];
 var KIT_KEYS = KITS.map((k) => k.key);
 var MATERIAL_KEYS = MATERIALS.map((m) => m.key);
 var SCREW_SIZES = Object.keys(METRIC);
@@ -37992,6 +38040,7 @@ var str = (description, values) => values ? { type: "string", description, enum:
 var num2 = (description) => ({ type: "number", description });
 var int2 = (description, minimum, maximum) => ({ type: "integer", description, minimum, maximum });
 var bool = (description) => ({ type: "boolean", description });
+var FACE_ID = (what) => int2(`Instead of pointing: the id of the face ${what}, from get_part_state. Ids change after every change to the part, so read the part again first. Leave out when the user points or names a side.`, 0, 1e5);
 var TOOLS = [
   {
     name: "create_part",
@@ -38023,7 +38072,8 @@ var TOOLS = [
         distance: num2(`How far to move the face. Positive adds material, negative cuts into the part. ${MM}`),
         mode: str('"extrude" adds material, "cut" removes it. Set "cut" when the user says cut, push in, sink or deep; then the sign of distance does not matter.', ["extrude", "cut"]),
         face: str(`Which face. ${POINTER} Default "pointer". Use a named side only when the user names one ("the top face").`, FACES),
-        these: bool('True when the user said "these" or "those": what they selected wins over what is under the cursor. False when they said "this" or "that": what is under the cursor wins. Leave out otherwise.')
+        these: bool('True when the user said "these" or "those": what they selected wins over what is under the cursor. False when they said "this" or "that": what is under the cursor wins. Leave out otherwise.'),
+        face_id: FACE_ID("to push or pull")
       },
       required: ["distance"]
     }
@@ -38044,7 +38094,8 @@ var TOOLS = [
         where: str(`Where the hole goes: "pointer", "center" of the part, "corners" (one in each corner) or "xy" (with x and y). ${POINTER} Default "pointer".`, ["pointer", "center", "corners", "xy"]),
         x: num2('With where "xy": X position in millimetres from the centre of the part.'),
         y: num2('With where "xy": Y position in millimetres from the centre of the part.'),
-        inset: num2('With where "corners": how far in from the edges, in millimetres.')
+        inset: num2('With where "corners": how far in from the edges, in millimetres.'),
+        face_id: FACE_ID('to drill into; the hole goes at its centre unless where is "xy"')
       }
     }
   },
@@ -38064,7 +38115,8 @@ var TOOLS = [
         corner_radius: num2("Pocket only: corner radius in millimetres."),
         where: str(`Where it goes: "pointer", "center" of the part or "xy" (with x and y). ${POINTER} Default "pointer".`, ["pointer", "center", "xy"]),
         x: num2('With where "xy": X position in millimetres from the centre of the part.'),
-        y: num2('With where "xy": Y position in millimetres from the centre of the part.')
+        y: num2('With where "xy": Y position in millimetres from the centre of the part.'),
+        face_id: FACE_ID("to cut into; it goes at its centre")
       },
       required: ["kind"]
     }
@@ -38102,7 +38154,8 @@ var TOOLS = [
           `Which edges: "pointer", "all", "vertical" (the outer corners of the outline; what people call "the corners"), "outline" (the outer edges all round), "top", "bottom" or "holes" (hole rims). ${POINTER} Default "pointer".`,
           EDGES
         ),
-        these: bool('True when the user said "these" or "those": what they selected wins over what is under the cursor. False when they said "this" or "that": what is under the cursor wins. Leave out otherwise.')
+        these: bool('True when the user said "these" or "those": what they selected wins over what is under the cursor. False when they said "this" or "that": what is under the cursor wins. Leave out otherwise.'),
+        edge_ids: str('Instead of pointing: the ids of the edges to round, from get_part_state, comma separated, e.g. "4, 9, 12". Ids change after every change to the part, so read the part again first. Leave out when the user points or names a group of edges.')
       },
       required: ["kind", "size"]
     }
@@ -38119,7 +38172,8 @@ var TOOLS = [
         where: str(`Motor mount only: "pointer", "center" of the part or "xy" (with x and y). ${POINTER} Default "pointer".`, ["pointer", "center", "xy"]),
         x: num2('With where "xy": X position in millimetres from the centre of the part.'),
         y: num2('With where "xy": Y position in millimetres from the centre of the part.'),
-        face: str(`Grid only: which face gets the grid. ${POINTER} Default "pointer".`, FACES)
+        face: str(`Grid only: which face gets the grid. ${POINTER} Default "pointer".`, FACES),
+        face_id: FACE_ID("that gets the grid or the motor mount")
       },
       required: ["what"]
     }
@@ -38145,10 +38199,27 @@ var TOOLS = [
         value: num2('With "change" or "resize": the new value in millimetres (degrees for an angle, a plain number for a count).'),
         delta: num2('With "change" or "resize": how much to add; negative to take away. "10 longer" is 10, "2 thinner" is -2.'),
         screw_size: str('With "change" on a hole: the new screw size, e.g. "M5".'),
+        script_param: str('With "change" on a script step: the name of one of its params, as get_part_state lists them (for example "rib_height"). Give the step number too.'),
         dimension: str('With "resize": which base dimension. Longer or shorter is "length", wider or narrower is "width", thicker or thinner is "thickness", taller is "height".', DIMENSIONS),
         direction: str('With "move": which way, as seen from above.', ["left", "right", "up", "down"]),
         distance: num2('With "move": how far, in millimetres.')
       }
+    }
+  },
+  {
+    name: "rotate_part",
+    title: "Rotate the part",
+    description: 'Turn the part itself in Spoken Parts (not just the view): the whole part about the X, Y or Z axis through its middle, set back down centred and resting on the ground; or a slot or pocket spun in place on its face. The turn is a step of its own: it reruns when an earlier step changes, edit_feature changes its angle, and history undoes it. Use when the user says "rotate the part 90 degrees", "turn it 45 clockwise", "rotate it 90 about X", "lay it on its side", "stand it up on end", "rotate the slot 30 degrees" or "turn this pocket 90". To only look from another side, use set_view instead.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        degrees: num2('How far to turn, in degrees. Positive is counterclockwise looking down the axis from its positive end (from above, for Z); negative, or direction "clockwise", turns the other way. "Lay it on its side" is 90 about X; "stand it up on end" is 90 about Y.'),
+        axis: str('The axis to turn the whole part about: "z" (default; up, so the part turns flat on the ground), "x" (along its length: tips it forward or back) or "y" (along its width: tips it left or right). Not used for a slot or pocket.', AXES),
+        direction: str('"counterclockwise" (default) or "clockwise", looking down the axis from its positive end. Leave out when degrees already carries the sign.', ["counterclockwise", "clockwise"]),
+        feature: str(`What to turn: "part" (the whole part; default), or a slot or pocket spun in place: "pointer" (the one the user points at: "rotate this slot"), "last" (the newest slot or pocket) or the newest "slot" or "pocket". ${POINTER}`, ROTATE_TARGETS),
+        step: int2("Or the step number of the slot or pocket to spin in place, as shown in the step list.", 1, 500)
+      },
+      required: ["degrees"]
     }
   },
   {
@@ -38169,11 +38240,13 @@ var TOOLS = [
   {
     name: "set_view",
     title: "Change the view",
-    description: 'Change how the part is shown in Spoken Parts without changing the part: camera view, display style, section cut, zoom or turntable spin. Use when the user says "top view", "show me the front", "flip it over", "zoom to fit", "wireframe", "x-ray", "show dimensions", "section through the middle", "zoom in" or "spin it". Give at least one of view, display, section, zoom or spin.',
+    description: 'Change how the part is shown in Spoken Parts without changing the part: camera view, turning the view by an angle, display style, section cut, zoom or turntable spin. Use when the user says "top view", "show me the front", "flip it over", "rotate the view 45 to the left", "turn the camera 90 right", "tilt the view up", "zoom to fit", "wireframe", "x-ray", "show dimensions", "section through the middle", "zoom in" or "spin it". Give at least one of view, rotate, display, section, zoom or spin. To turn the part itself, use rotate_part.',
     inputSchema: {
       type: "object",
       properties: {
         view: str('Camera view. "iso" is the default 3D view, "flip" turns the part over, "fit" zooms to show the whole part.', VIEWS),
+        rotate: str('Turn the view around the part, the way the part should turn on screen: "left" or "right" about the vertical, "up" (its near side comes up, so more of the underside shows) or "down" (more of the top shows). Applied after view.', ORBIT_DIRS),
+        degrees: num2("With rotate: how far, in degrees. Leave out for 45."),
         display: str('Display style: "shaded" (normal), "wireframe" or "xray" (see-through); or the "dimensions" or "grid" overlay.', DISPLAYS),
         show: bool('With display "dimensions" or "grid": true to show it (default), false to hide it.'),
         section: str('"on" cuts the view open to show the inside, "off" shows the whole part again.', ["on", "off"]),
@@ -38238,29 +38311,89 @@ var TOOLS = [
   {
     name: "get_part_state",
     title: "Read the part",
-    description: 'Read what is on the part in Spoken Parts and what the user is pointing at. Use when the user asks exactly that: "what do I have so far", "what steps are there", "what am I pointing at". Not needed before or after other Spoken Parts tools: every result already includes the part. For weight, size, fit, wall, volume or hole count use inspect_part. Read only.',
+    description: `Read the part in Spoken Parts in numbers: every step with its values (sizes, positions, script params), the faces (id, side or normal, centre, size, area, which step made it), the edges (id, type, midpoint, length, groups such as outline or holes) and what the user is pointing at or has selected. Use when the user asks "what do I have so far", "what steps are there", "what am I pointing at", and before aiming a tool by face_id or edge_ids, or before writing a script that builds on the part. Not needed after every other tool: each result already includes the part's name, size and steps. For weight, fit, wall or hole count use inspect_part. Read only.`,
     inputSchema: { type: "object", properties: {} }
   },
   {
     name: "run_cad_command",
     title: "Run a CAD command",
-    description: `Run CAD commands in Spoken Parts, written in the app's own short form. Use when the request is not covered by the other Spoken Parts tools, or is several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". Rewrite a vague request into that form with real numbers first ("make it a bit bigger" -> "make it 10 longer"). Prefer the specific tools when one fits.`,
+    description: `Run one or more CAD commands in Spoken Parts, written as plain English sentences the way the user would say them; the app's own parser reads them, and "then" joins several steps. Use when no other Spoken Parts tool fits, or for several steps at once: "set the material to steel", "use the goBILDA kit", "select all the top edges", "clear the selection", "start a plate 80 by 80 then fillet the corners 4". It understands new parts, extrudes and cuts, holes, slots, pockets, patterns, fillets, chamfers, kit holes, motor mounts, edits, undo and redo, views, measurements, exports, material, kit and selection. Give real numbers in millimetres ("make it a bit bigger" -> "make it 10 longer"). If the result says the words were not understood, rephrase in those terms. Prefer the specific tools when one fits.`,
     inputSchema: {
       type: "object",
       properties: {
-        command: str('Short CAD commands, e.g. "set the material to steel" or "fillet the corners 4 then export the stl". Keep "this", "here" and "these" as said; the app knows what the user is pointing at.')
+        command: str('One or more plain English CAD sentences, joined with "then", e.g. "set the material to steel" or "fillet the corners 4 then export the stl". Keep "this", "here" and "these" as said; the app knows what the user is pointing at.')
       },
       required: ["command"]
     }
   },
   {
+    name: "look",
+    title: "Look at the part",
+    description: 'Take a picture of the part in Spoken Parts and see it: the view on screen, or a standard view. Use when checking a result after a change, especially after run_script, and when the user asks "what does it look like", "show me", "does that look right" or "take a look from the top". Returns an image. Moves the camera only when a view is given. Read only.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: str('A standard view to turn to first: "top", "bottom", "front", "back", "left", "right" or "iso". Leave out to see what is on screen now.', ["top", "bottom", "front", "back", "left", "right", "iso"])
+      }
+    }
+  },
+  {
+    name: "run_script",
+    title: "Build with a script",
+    description: [
+      'Add a step to the part in Spoken Parts made by JavaScript code using the replicad CAD library (OpenCascade B-rep, the same kernel as every other step). Use when no other Spoken Parts tool can make the shape: ribs, gussets, bosses, standoffs, lips, shells, revolved or lofted shapes, embossed or engraved text, or a whole new part of any shape, for example "add a gusset to the bracket", "put four 6 mm standoffs on it", "make a round boss here 10 high" or "engrave V2 on the top".',
+      "",
+      "The code is the body of a synchronous function (no async, no imports, no network) and must return a solid: usually base.fuse(newSolid) or base.cut(cutter), or a new solid when base is null. In scope: every replicad export by its own name, base (the part so far; a copy the code may change), params (the numbers given below, by name) and at (null, or { point, normal } of the spot given by where). Millimetres. Z is up and the part sits on Z = 0, centred on X and Y; get_part_state gives its size and faces, so read it first to know where the top is.",
+      "",
+      "Replicad, as it works here:",
+      '- 2D drawings, centred on the origin: drawRectangle(w, h), drawRoundedRectangle(w, h, r), drawCircle(r), drawPolysides(r, sides), draw([x, y]).lineTo([x, y]).lineTo([x, y]).close(), drawText("V2", { fontSize: 8 }) (the B612 font is loaded). Move one with .translate(dx, dy) or .rotate(degrees).',
+      '- A drawing becomes a solid on a plane: drawing.sketchOnPlane("XY", z).extrude(h). "XY": drawing x is X, y is Y, extrudes up +Z from height z. "XZ": x is X, y is Z, extrudes toward -Y. "YZ": x is Y, y is Z, extrudes toward +X. A negative extrude goes the other way (down into the part from the top). sketchOnPlane("XZ").revolve() spins the profile about the Z axis. sketchRectangle(w, h, { origin: [x, y, z] }).loftWith(sketchCircle(r, { origin: [x, y, z2] })) lofts between two sketches.',
+      "- Primitives: makeBox([x0, y0, z0], [x1, y1, z1]), makeCylinder(r, h, [x, y, z], [dx, dy, dz]) (base point, then direction; default up), makeSphere(r).",
+      '- Solids: a.fuse(b), a.cut(b), a.intersect(b), .translate(dx, dy, dz), .rotate(degrees, [x, y, z], [dx, dy, dz]), .mirror("YZ"), .fillet(r, (e) => e.inDirection("Z")), .chamfer(d, (e) => e.inDirection("Z")), .shell(t, (f) => f.inPlane("XY", z)) (hollow, with that face open).',
+      '- Text: emboss with base.fuse(drawText("V2", { fontSize: 8 }).sketchOnPlane("XY", top).extrude(0.8)), engrave with base.cut(drawText(...).sketchOnPlane("XY", top).extrude(-1)).',
+      '- Watch out: translate, rotate, mirror, fuse, cut, fillet and shell free the shape they are called on, so use what they return and call .clone() on a shape you need twice ("This object has been deleted" means this).',
+      "",
+      "The step is kept with its code, reruns when an earlier step changes, and is undoable; put the numbers the user may change later in params. On failure the error names the problem, often with the fix: fix the code and call again. Call look afterwards to check the shape."
+    ].join("\n"),
+    inputSchema: {
+      type: "object",
+      properties: {
+        code: str('The function body, ending in return. Example: const rib = drawRectangle(params.len, params.thick).sketchOnPlane("XZ").extrude(-params.height).translate(0, 0, params.base_z); return base.fuse(rib);'),
+        name: str('A short name for the step, shown in the step list, e.g. "gusset" or "standoffs".'),
+        params: str('The numbers the code reads from params, as a JSON object of numbers, e.g. {"len": 30, "height": 12}. They can be changed later with edit_feature (script_param), and the step reruns.'),
+        where: str(`Optional: the spot passed to the code as at. "pointer" (what the user points at), "center" of the part's main face, or "xy" (with x and y). Leave out when the code places everything itself. ${POINTER}`, ["pointer", "center", "xy"]),
+        x: num2('With where "xy": X position in millimetres from the centre of the part.'),
+        y: num2('With where "xy": Y position in millimetres from the centre of the part.'),
+        face_id: FACE_ID("whose centre is the spot passed as at")
+      },
+      required: ["code"]
+    }
+  },
+  {
     name: "open_app",
     title: "Open Spoken Parts",
-    description: 'Open the Spoken Parts CAD app in the browser, starting it if needed. Use when the user asks for Spoken Parts itself: "open Spoken Parts", "start Spoken Parts", "show me Spoken Parts". Not for making a part: create_part opens the app by itself.',
+    description: 'Open the Spoken Parts CAD app in a browser tab, unless a tab is already open. Use when the user asks for Spoken Parts itself: "open Spoken Parts", "start Spoken Parts", "show me Spoken Parts". Not for making a part: create_part opens the app by itself.',
     inputSchema: { type: "object", properties: {} }
   }
 ];
 var TOOL_NAMES = TOOLS.map((t) => t.name);
+var SERVER_INSTRUCTIONS = [
+  "Spoken Parts is a voice CAD app for flat plates, L-brackets and discs. The part lives in a browser tab on this computer; these tools change it and read it.",
+  "",
+  "- Units: every length is millimetres. Convert inches (x 25.4) and centimetres (x 10) before calling.",
+  `- Pointing: "this", "here" and "that" mean what is under the user's mouse; "these" and "those" mean what they selected. Pass "pointer" (the default) and never ask for coordinates.`,
+  "- Coordinates, only when the user gives them: x and y are millimetres from the centre of the part, x along its length, y along its width.",
+  "- Pick the specific tool for the request (create_part, add_hole, round_edges, ...). For several steps in one sentence, call the tools in order, or pass the whole sentence to run_cad_command.",
+  "- For a shape no other tool makes (ribs, gussets, bosses, curved or lofted parts), write replicad code with run_script. Prefer the specific tools when one fits.",
+  "- To aim without the mouse, read get_part_state and pass face_id or edge_ids. Ids change after every change to the part: read again before each use.",
+  "- After run_script, or any change whose shape matters, call look and check the picture before telling the user it is done.",
+  "- Leave out any number the user did not give: the app has defaults. Do not invent one.",
+  "- Every result already includes the part's name, size and steps. Call get_part_state only to answer about the part, to get face and edge ids, or before a script that builds on the part.",
+  "- Everything can be undone with the history tool, so act on a clear request without asking for confirmation.",
+  "- When a call fails, its text says why and what was done before it. Fix what it names, or rephrase, and try once more. Never repeat a call that timed out: the app may still be running it.",
+  "- If a result says Spoken Parts is not open, tell the user. Only making a new part, or open_app, opens it.",
+  '- Answer the user in one short sentence. The "say" field of a result is written for that.'
+].join("\n");
 function fail(message) {
   throw new Error(message);
 }
@@ -38322,6 +38455,7 @@ function coerceArg(prop, value, tool, key) {
     return value;
   }
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (value && typeof value === "object") return JSON.stringify(value);
   return value;
 }
 var flatWord = (s) => s.trim().toLowerCase().replace(/[\s_-]+/g, "");
@@ -38371,6 +38505,10 @@ var SYNONYMS = {
   "set_view.display": { solid: "shaded", normal: "shaded", shade: "shaded", wire: "wireframe", "wire frame": "wireframe", transparent: "xray", "x ray": "xray", "see through": "xray", ghost: "xray", dims: "dimensions", measurements: "dimensions", sizes: "dimensions" },
   "set_view.section": { true: "on", false: "off", show: "on", hide: "off", yes: "on", no: "off", open: "on", close: "off" },
   "set_view.zoom": { closer: "in", nearer: "in", further: "out", away: "out" },
+  "set_view.rotate": { anticlockwise: "left", counterclockwise: "left", clockwise: "right", ccw: "left", cw: "right", "tilt up": "up", "tilt down": "down", above: "down", below: "up" },
+  "rotate_part.axis": { "x axis": "x", "y axis": "y", "z axis": "z", vertical: "z", flat: "z", length: "x", lengthwise: "x", width: "y", widthwise: "y" },
+  "rotate_part.direction": { ccw: "counterclockwise", anticlockwise: "counterclockwise", "anti clockwise": "counterclockwise", "counter clockwise": "counterclockwise", cw: "clockwise" },
+  "rotate_part.feature": { whole: "part", "whole part": "part", it: "part", model: "part", plate: "part", bracket: "part", disc: "part", everything: "part", this: "pointer", that: "last", here: "pointer", selected: "pointer", cutout: "pocket", window: "pocket", slots: "slot", pockets: "pocket" },
   "set_view.spin": { true: "on", false: "off", start: "on", stop: "off", yes: "on", no: "off" },
   "inspect_part.question": { weight: "mass", weigh: "mass", heavy: "mass", grams: "mass", dimensions: "size", dimension: "size", "bounding box": "size", big: "size", bed: "fit", fits: "fit", "printer bed": "fit", thinnest: "wall", "wall thickness": "wall", "min wall": "wall", "smallest wall": "wall", "thinnest wall": "wall", "hole count": "holes", "how many holes": "holes", describe: "summary", info: "summary", all: "summary", everything: "summary", overview: "summary" }
 };
@@ -38475,6 +38613,41 @@ function parseFormats(raw) {
   if (!out.length) fail(`No export format given. Use any of ${FORMATS.join(", ")}.`);
   return out;
 }
+function readAim(args) {
+  const face = readInt(args, "face_id", 0, 1e5);
+  let edges;
+  if (has2(args, "edge_ids")) {
+    const raw = args.edge_ids;
+    const parts = Array.isArray(raw) ? raw : String(raw).split(/[\s,;]+/).filter(Boolean);
+    edges = parts.map((p) => {
+      const n2 = typeof p === "number" ? p : Number(String(p).replace(/^#/, ""));
+      if (!Number.isInteger(n2) || n2 < 0) fail(`edge_ids must be whole numbers from get_part_state, got "${String(p)}".`);
+      return n2;
+    });
+    if (!edges.length) edges = void 0;
+  }
+  if (face === void 0 && !edges) return void 0;
+  return compact({ face, edges });
+}
+function readParams(raw) {
+  if (raw === void 0 || raw === null || raw === "") return void 0;
+  let obj = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      fail('params must be a JSON object of numbers, e.g. {"len": 30, "height": 12}.');
+    }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) fail('params must be a JSON object of numbers, e.g. {"len": 30, "height": 12}.');
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const n2 = typeof v === "number" ? v : typeof v === "string" ? numberFromText(v) : null;
+    if (n2 === null || !Number.isFinite(n2)) fail(`params.${k} must be a number, got ${JSON.stringify(v)}.`);
+    out[k] = n2;
+  }
+  return Object.keys(out).length ? out : void 0;
+}
 var commands = (...list) => ({ kind: "commands", commands: list });
 var MAPPERS = {
   create_part(a) {
@@ -38495,6 +38668,8 @@ var MAPPERS = {
     if (distance === 0) fail("distance must not be zero.");
     const mode = readEnum(a, "mode", ["extrude", "cut"], synonymsFor("extrude_face", "mode"));
     const dist = mode === "cut" ? -Math.abs(distance) : mode === "extrude" ? Math.abs(distance) : distance;
+    const aim = readAim(a);
+    if (aim) return commands({ type: "extrude", dist, face: "pointer", aim });
     return commands(compact({ type: "extrude", dist, face: readEnum(a, "face", FACES, synonymsFor("extrude_face", "face")) ?? "pointer", these: readBool(a, "these") }));
   },
   add_hole(a) {
@@ -38504,23 +38679,26 @@ var MAPPERS = {
     if (fit === "clearance") fit = void 0;
     const cbore = readBool(a, "counterbore") ? true : void 0;
     if ((fit === "tap" || fit === "close" || cbore) && !spec) fail("A tapped, close-fit or counterbored hole needs a screw size such as M4.");
-    return commands(compact({ type: "hole", spec, dia: spec ? void 0 : dia, fit, cbore, depth: positive(a, "depth"), where: readWhere(a, ["pointer", "center", "corners", "xy"], "add_hole") }));
+    const aim = readAim(a);
+    const where = aim && !has2(a, "x") ? { at: "pointer" } : readWhere(a, ["pointer", "center", "corners", "xy"], "add_hole");
+    return commands(compact({ type: "hole", spec, dia: spec ? void 0 : dia, fit, cbore, depth: positive(a, "depth"), where, aim }));
   },
   add_cutout(a) {
     const named = needEnum(a, "kind", ["slot", "pocket", "cutout"], synonymsFor("add_cutout", "kind"));
     const kind = named === "slot" ? "slot" : "pocket";
     const through = readBool(a, "through") ?? named === "cutout";
     const depth = positive(a, "depth");
-    const where = readWhere(a, ["pointer", "center", "xy"], "add_cutout");
+    const aim = readAim(a);
+    const where = aim ? { at: "pointer" } : readWhere(a, ["pointer", "center", "xy"], "add_cutout");
     const length = positive(a, "length");
     const width = positive(a, "width");
     if (kind === "pocket" && depth !== void 0 && length === void 0 && width === void 0) {
       fail('A pocket needs a length and a width. To cut a whole face down ("cut this 2 deep"), use extrude_face with mode "cut".');
     }
     if (kind === "slot") {
-      return commands(compact({ type: "slot", len: length, wid: width, ang: readNumber(a, "angle"), depth: through ? void 0 : depth, where }));
+      return commands(compact({ type: "slot", len: length, wid: width, ang: readNumber(a, "angle"), depth: through ? void 0 : depth, where, aim }));
     }
-    return commands(compact({ type: "pocket", w: length, h: width, depth: through ? 0 : depth, r: positive(a, "corner_radius"), where }));
+    return commands(compact({ type: "pocket", w: length, h: width, depth: through ? 0 : depth, r: positive(a, "corner_radius"), where, aim }));
   },
   pattern_feature(a) {
     const step = readInt(a, "step", 1, 500);
@@ -38539,9 +38717,10 @@ var MAPPERS = {
     const kind = needEnum(a, "kind", ["fillet", "chamfer"], synonymsFor("round_edges", "kind"));
     const size = needNumber(a, "size", `size is required: the ${kind === "fillet" ? "fillet radius" : "chamfer distance"} in millimetres.`);
     if (!(size > 0)) fail(`size must be greater than zero, got ${size}.`);
-    const edges = readEnum(a, "edges", EDGES, synonymsFor("round_edges", "edges")) ?? "pointer";
-    const these = readBool(a, "these");
-    return commands(kind === "fillet" ? compact({ type: "fillet", r: size, edges, these }) : compact({ type: "chamfer", d: size, edges, these }));
+    const aim = readAim(a);
+    const edges = aim?.edges ? "pointer" : readEnum(a, "edges", EDGES, synonymsFor("round_edges", "edges")) ?? "pointer";
+    const these = aim?.edges ? true : readBool(a, "these");
+    return commands(kind === "fillet" ? compact({ type: "fillet", r: size, edges, these, aim }) : compact({ type: "chamfer", d: size, edges, these, aim }));
   },
   add_kit_holes(a) {
     const what = needEnum(a, "what", ["grid", "nema17", "nema23"], synonymsFor("add_kit_holes", "what"));
@@ -38551,9 +38730,11 @@ var MAPPERS = {
         kit = findKit(String(a.kit))?.key;
         if (!kit) fail(`Unknown kit "${String(a.kit)}". Use one of ${KIT_KEYS.join(", ")}.`);
       }
-      return commands(compact({ type: "kit", what, kit, where: { at: "pointer" }, face: readEnum(a, "face", FACES, synonymsFor("add_kit_holes", "face")) ?? "pointer" }));
+      const aim2 = readAim(a);
+      return commands(compact({ type: "kit", what, kit, where: { at: "pointer" }, face: aim2 ? "pointer" : readEnum(a, "face", FACES, synonymsFor("add_kit_holes", "face")) ?? "pointer", aim: aim2 }));
     }
-    return commands({ type: "kit", what, where: readWhere(a, ["pointer", "center", "xy"], "add_kit_holes") });
+    const aim = readAim(a);
+    return commands(compact({ type: "kit", what, where: aim && !has2(a, "x") ? { at: "pointer" } : readWhere(a, ["pointer", "center", "xy"], "add_kit_holes"), aim }));
   },
   edit_feature(a) {
     const named = has2(a, "step") || has2(a, "feature");
@@ -38596,9 +38777,31 @@ var MAPPERS = {
     const value = readNumber(a, "value");
     if (spec === void 0 && delta === void 0 && value === void 0) fail('change needs "value" (the new number), "delta" (how much to add) or "screw_size".');
     if (delta === 0) fail("delta must not be zero.");
+    const scriptParam = has2(a, "script_param") ? String(a.script_param).trim() : void 0;
     if (spec !== void 0) return commands(compact({ type: "edit", target, param, spec }));
-    if (delta !== void 0) return commands(compact({ type: "edit", target, param, delta }));
-    return commands(compact({ type: "edit", target, param, value }));
+    if (delta !== void 0) return commands(compact({ type: "edit", target, param, delta, scriptParam }));
+    return commands(compact({ type: "edit", target, param, value, scriptParam }));
+  },
+  rotate_part(a) {
+    let deg = needNumber(a, "degrees", "degrees is required: how far to turn, for example 90.");
+    if (deg === 0) fail("degrees must not be zero.");
+    if (Math.abs(deg) > 3600) fail(`degrees must be under 3600, got ${deg}.`);
+    const direction = readEnum(a, "direction", ["counterclockwise", "clockwise"], synonymsFor("rotate_part", "direction"));
+    if (direction === "clockwise") deg = -Math.abs(deg);
+    else if (direction === "counterclockwise") deg = Math.abs(deg);
+    const step = readInt(a, "step", 1, 500);
+    const feature = readEnum(a, "feature", ROTATE_TARGETS, synonymsFor("rotate_part", "feature"));
+    let target;
+    if (step !== void 0) target = { by: "step", step };
+    else if (feature === "pointer") target = POINTED;
+    else if (feature === "slot" || feature === "pocket") target = { by: "kind", kind: feature };
+    else if (feature === "last") target = { by: "last" };
+    if (target) {
+      if (has2(a, "axis")) fail("A slot or pocket only spins in place on its face: leave out axis, or set feature to part to turn the whole part.");
+      return commands({ type: "rotate", deg, target });
+    }
+    const axis = readEnum(a, "axis", AXES, synonymsFor("rotate_part", "axis"));
+    return commands(compact({ type: "rotate", deg, axis }));
   },
   history(a) {
     const action = needEnum(a, "action", ["undo", "redo", "go_to_step", "go_before", "start_over"], synonymsFor("history", "action"));
@@ -38618,6 +38821,14 @@ var MAPPERS = {
     const out = [];
     const view = readEnum(a, "view", VIEWS, synonymsFor("set_view", "view"));
     if (view) out.push({ type: "view", view });
+    const orbit = readEnum(a, "rotate", ORBIT_DIRS, synonymsFor("set_view", "rotate"));
+    const deg = readNumber(a, "degrees");
+    if (deg !== void 0 && !orbit) fail('degrees needs rotate: which way to turn the view, "left", "right", "up" or "down". To turn the part itself, use rotate_part.');
+    if (orbit) {
+      if (deg !== void 0 && !(Math.abs(deg) > 0 && Math.abs(deg) <= 360)) fail(`degrees must be from 1 to 360, got ${deg}.`);
+      const back = { left: "right", right: "left", up: "down", down: "up" };
+      out.push(compact({ type: "orbit", dir: deg !== void 0 && deg < 0 ? back[orbit] : orbit, deg: deg === void 0 ? void 0 : Math.abs(deg) }));
+    }
     const display = readEnum(a, "display", DISPLAYS, synonymsFor("set_view", "display"));
     if (display) out.push({ type: "display", mode: display, on: readBool(a, "show") ?? true });
     const axis = readEnum(a, "section_axis", ["x", "y", "z"]);
@@ -38628,7 +38839,7 @@ var MAPPERS = {
     if (zoom) out.push({ type: "zoom", dir: zoom });
     const spin = readEnum(a, "spin", ["on", "off"], synonymsFor("set_view", "spin"));
     if (spin) out.push({ type: "spin", on: spin === "on" });
-    if (!out.length) fail("Nothing to change: give one of view, display, section, zoom or spin.");
+    if (!out.length) fail("Nothing to change: give one of view, rotate, display, section, zoom or spin.");
     return commands(...out);
   },
   inspect_part(a) {
@@ -38654,7 +38865,20 @@ var MAPPERS = {
     return commands(compact({ type: "export", formats, send }));
   },
   get_part_state() {
-    return { kind: "state" };
+    return commands({ type: "scene" });
+  },
+  look(a) {
+    return commands(compact({ type: "look", view: readEnum(a, "view", ["top", "bottom", "front", "back", "left", "right", "iso"], synonymsFor("set_view", "view")) }));
+  },
+  run_script(a) {
+    const code = typeof a.code === "string" ? a.code.trim() : "";
+    if (!code) fail("code is required: the body of a function that returns a solid, using replicad.");
+    if (code.length > 2e4) fail("code is too long: keep a script under 20000 characters.");
+    const params = readParams(a.params);
+    const aim = readAim(a);
+    const where = aim && !has2(a, "x") ? { at: "pointer" } : has2(a, "where") || has2(a, "x") ? readWhere(a, ["pointer", "center", "xy"], "run_script") : void 0;
+    const name = typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 40) : void 0;
+    return commands(compact({ type: "script", code, name, params, where, aim }));
   },
   open_app() {
     return { kind: "open" };
@@ -38672,7 +38896,7 @@ function planTool(name, args) {
   if (args !== void 0 && args !== null && (typeof args !== "object" || Array.isArray(args))) fail(`Arguments for ${name} must be an object.`);
   return mapper(args ?? {});
 }
-var GENERIC_TYPES = /* @__PURE__ */ new Set(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "select", "inspect"]);
+var GENERIC_TYPES = /* @__PURE__ */ new Set(["undo", "redo", "reset", "goto", "delete", "view", "zoom", "display", "section", "spin", "orbit", "select", "inspect"]);
 function isGenericRequest(commands2) {
   return commands2.length > 0 && commands2.every((c) => GENERIC_TYPES.has(c.type));
 }
@@ -38696,6 +38920,8 @@ var LEAD_FIELDS = {
   edit: ["spec", "value", "delta"],
   resize: ["dim", "value", "delta"],
   move: ["dir", "dist"],
+  rotate: ["deg", "axis"],
+  orbit: ["dir", "deg"],
   undo: ["n"],
   redo: ["n"],
   view: ["view"],
@@ -38748,6 +38974,8 @@ function describeRequest(commands2) {
         return "the delete";
       case "move":
         return "the move";
+      case "rotate":
+        return c.target ? "the turn" : `a ${n(Math.abs(c.deg))}\xB0 turn of the part`;
       case "inspect":
         return c.q === "wall" ? "the wall check" : "the measurement";
       case "export":
@@ -39080,6 +39308,7 @@ var INTENTS = [
 ];
 var HOOK_TOOLS = { transcript: "voiceos_hook_transcript", dictation: "voiceos_hook_dictation" };
 var FAST_COMMANDS_PREF = "FAST_COMMANDS";
+var TURN_LOG_PREF = "SPOKEN_PARTS_TURN_LOG";
 var HUB_HOST = "127.0.0.1";
 var BROWSER_WORDS = [
   /^(?:google)?chrome(?:canary|beta|dev)?$/,
@@ -39371,6 +39600,8 @@ var TYPE_LABELS = {
   section: "Section",
   zoom: "Zoom",
   spin: "Spin",
+  orbit: "Turn view",
+  rotate: "Rotate",
   inspect: "Measure",
   material: "Material",
   kitset: "Kit",
@@ -39388,8 +39619,8 @@ function bytesText(n2) {
   if (n2 >= 1024) return `${num(n2 / 1024, n2 >= 10240 ? 0 : 1)} KB`;
   return `${Math.round(n2)} B`;
 }
-function pathTail(path, max) {
-  return path.length <= max ? path : `\u2026${path.slice(path.length - max + 1)}`;
+function pathTail(path2, max) {
+  return path2.length <= max ? path2 : `\u2026${path2.slice(path2.length - max + 1)}`;
 }
 function pointerText(p) {
   if (!p) return void 0;
@@ -39509,21 +39740,21 @@ function hubUrl() {
 function projectRoot() {
   const fromEnv = process.env.SPOKEN_PARTS_ROOT?.trim();
   if (fromEnv) return fromEnv;
-  return true ? "C:\\Coding\\spoken-parts" : "";
+  return true ? "C:\\Users\\GRAPE\\coding\\Terminal-X26\\.claude\\worktrees\\ai-natural-language-commands-14c3e5" : "";
 }
 function howToStart(root) {
   const folder = root?.trim() || projectRoot();
   return `In ${folder || "the Spoken Parts folder"} run: npm run build, then npm start`;
 }
 var RETRY_MIN_MS = 15;
-async function hubCall(method, path, body, timeoutMs) {
+async function hubCall(method, path2, body, timeoutMs) {
   const deadline = performance.now() + Math.max(1, timeoutMs);
   const payload = body === void 0 ? void 0 : JSON.stringify(body);
   let res;
   for (let attempt = 0; res === void 0; attempt++) {
     const left = deadline - performance.now();
     try {
-      res = await fetch(`${hubUrl()}${path}`, {
+      res = await fetch(`${hubUrl()}${path2}`, {
         method,
         headers: payload === void 0 ? { [HUB_HEADER]: "1" } : { [HUB_HEADER]: "1", "content-type": "application/json" },
         body: payload,
@@ -39643,9 +39874,189 @@ async function ensureTab(log2) {
   return status;
 }
 
+// voiceos/src/turnlog.ts
+import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+var TURN_LOG_ENV = TURN_LOG_PREF;
+var MAX_BYTES = 5 * 1024 * 1024;
+var TURN_MS = 3e4;
+function turnLogPath(env = process.env) {
+  const v = env[TURN_LOG_ENV]?.trim();
+  if (v && /^(?:0|off|false|no)$/i.test(v)) return null;
+  if (v && !/^(?:1|on|true|yes)$/i.test(v)) return v;
+  return path.join(os.homedir(), ".spoken-parts", "voiceos-turns.jsonl");
+}
+function settled(v) {
+  if (Array.isArray(v)) return v.map(settled);
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  for (const key of Object.keys(v).sort()) {
+    const x = v[key];
+    if (x !== void 0 && x !== null && x !== false) out[key] = settled(x);
+  }
+  return out;
+}
+var same = (a, b) => JSON.stringify(settled(a)) === JSON.stringify(settled(b));
+function compareCommands(parser, model) {
+  const left = [...parser];
+  const extra = [];
+  const fields = [];
+  for (const cmd of model) {
+    const i = left.findIndex((c) => sameCommand(c, cmd));
+    if (i < 0) {
+      extra.push(cmd);
+      continue;
+    }
+    const [mate] = left.splice(i, 1);
+    const p = mate;
+    const m = cmd;
+    for (const key of Object.keys(p)) {
+      if (key === "type" || p[key] == null || m[key] == null) continue;
+      if (!same(p[key], m[key])) fields.push({ type: cmd.type, key, parser: p[key], model: m[key] });
+    }
+  }
+  if (!left.length && !extra.length && !fields.length) return { agreement: "same" };
+  const out = { agreement: "differs" };
+  if (left.length || extra.length) out.unmatched = { parser: left, model: extra };
+  if (fields.length) out.fields = fields;
+  return out;
+}
+function plannedCommands(tool, args) {
+  try {
+    const plan = planTool(tool, args);
+    if (plan.kind === "commands") return plan.commands;
+    if (plan.kind === "text") return parse3(plan.text).commands;
+    return [];
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+var TurnLog = class {
+  constructor(file2, now = Date.now, onError = () => {
+  }) {
+    this.file = file2;
+    this.now = now;
+    this.onError = onError;
+  }
+  file;
+  now;
+  onError;
+  turn = null;
+  seq = 0;
+  /** A new sentence from the transcript hook. Kept in memory only, until this app takes part in the turn. */
+  startTurn(transcript, front, fastCommands) {
+    if (!this.file) return;
+    const text = transcript.trim();
+    if (!text) {
+      this.turn = null;
+      return;
+    }
+    const parsed = parse3(text);
+    this.seq += 1;
+    this.turn = {
+      id: `${this.now().toString(36)}-${this.seq}`,
+      at: this.now(),
+      transcript: text,
+      front,
+      fastCommands,
+      parser: { ok: parsed.ok, commands: parsed.commands },
+      written: false,
+      calls: 0
+    };
+  }
+  /** What the transcript hook answered. A sentence the hook ran is written; one it passed on waits for a tool call. */
+  hookOutcome(decision, reason) {
+    const turn = this.turn;
+    if (!turn) return;
+    turn.hook = reason ? { decision, reason } : { decision };
+    if (decision === "handled") this.writeTurn(turn);
+  }
+  /** A Spoken Parts tool call, put next to the sentence of its turn. */
+  toolCall(call) {
+    if (!this.file) return;
+    const at = this.now();
+    const turn = this.turn && at - this.turn.at <= TURN_MS ? this.turn : null;
+    if (turn) {
+      this.writeTurn(turn);
+      turn.calls += 1;
+    }
+    const planned = plannedCommands(call.tool, call.args);
+    let comparison;
+    if (!turn) comparison = { agreement: "no_turn" };
+    else if (!Array.isArray(planned) || !planned.length) comparison = { agreement: "no_commands" };
+    else if (!turn.parser.ok) comparison = { agreement: "parser_no" };
+    else comparison = compareCommands(turn.parser.commands, planned);
+    this.write({
+      kind: "tool",
+      at: new Date(at).toISOString(),
+      turn: turn?.id ?? null,
+      transcript: turn?.transcript ?? null,
+      after_ms: turn ? at - turn.at : null,
+      // The hook already ran a sentence it answered "handled"; a call after that is the agent asking again.
+      hook: turn?.hook ?? null,
+      call: turn ? turn.calls : null,
+      tool: call.tool,
+      raw_args: call.rawArgs,
+      args: call.args,
+      commands: planned,
+      ...comparison,
+      ok: call.ok,
+      reply: call.reply,
+      ms: call.ms
+    });
+  }
+  writeTurn(turn) {
+    if (turn.written) return;
+    turn.written = true;
+    this.write({
+      kind: "turn",
+      at: new Date(turn.at).toISOString(),
+      turn: turn.id,
+      transcript: turn.transcript,
+      front: turn.front,
+      fast_commands: turn.fastCommands,
+      parser: turn.parser,
+      hook: turn.hook ?? null
+    });
+  }
+  write(entry) {
+    const file2 = this.file;
+    if (!file2) return;
+    try {
+      mkdirSync(path.dirname(file2), { recursive: true });
+      try {
+        if (statSync(file2).size > MAX_BYTES) renameSync(file2, `${file2}.1`);
+      } catch {
+      }
+      appendFileSync(file2, `${JSON.stringify(entry)}
+`);
+    } catch (err) {
+      this.onError(err instanceof Error ? err.message : String(err));
+    }
+  }
+};
+function replyText(result) {
+  const text = result.content.find((c) => c.type === "text")?.text ?? "";
+  if (result.isError) return text;
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data === "object" && typeof data.say === "string") return data.say;
+  } catch {
+  }
+  return text.slice(0, 500);
+}
+function rawToolCall(message) {
+  if (!message || typeof message !== "object") return null;
+  const m = message;
+  if (m.method !== "tools/call" || typeof m.id !== "string" && typeof m.id !== "number") return null;
+  if (typeof m.params?.name !== "string") return null;
+  return { id: m.id, name: m.params.name, args: m.params.arguments ?? {} };
+}
+
 // voiceos/src/server.ts
 var VERSION = true ? "0.1.0" : "0.0.0";
-var BUILD = true ? "affc57bf0a35" : "unbundled";
+var BUILD = true ? "9465465c91ff" : "unbundled";
 function log(line) {
   console.error(`[spoken-parts] ${line}`);
 }
@@ -39653,24 +40064,41 @@ var ms = (since) => Math.round(performance.now() - since);
 var sleep2 = (t) => new Promise((resolve) => setTimeout(resolve, Math.max(0, t)));
 function raisePriority() {
   try {
-    os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL);
+    os2.setPriority(os2.constants.priority.PRIORITY_ABOVE_NORMAL);
     return "above normal";
   } catch {
     return "normal";
   }
 }
 var PRIORITY = raisePriority();
+var turnLog = new TurnLog(turnLogPath(), Date.now, (message) => log(`turn log not written: ${message}`));
+var rawArgs = /* @__PURE__ */ new Map();
+var CAD_TOOLS = new Set(TOOLS.map((t) => t.name));
+function takeRawArgs(id) {
+  const args = rawArgs.get(id);
+  rawArgs.delete(id);
+  return args;
+}
+var IMAGE_URL = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/;
 var failure2 = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
-function success2(data, blocks) {
+function success2(data, blocks, images = []) {
   const card = blocks.length ? blocks : noteCard(typeof data.say === "string" && data.say ? data.say : "Done.", "check");
-  return { content: [{ type: "text", text: JSON.stringify({ ...data, _voiceos_glance: { blocks: card } }) }] };
+  const pictures = images.flatMap((url2) => {
+    const m = IMAGE_URL.exec(url2);
+    return m ? [{ type: "image", data: m[2], mimeType: m[1] }] : [];
+  });
+  return { content: [...pictures, { type: "text", text: JSON.stringify({ ...data, _voiceos_glance: { blocks: card } }) }] };
 }
 function joinSay(results) {
   return results.map((r) => String(r.say ?? "").trim()).filter(Boolean).join(" ");
 }
+var SCENE_MAX = 6e4;
 function trimResult(r) {
   const out = { type: r.type, say: r.say, changed: r.changed };
-  if (r.data && JSON.stringify(r.data).length <= 4e3) out.data = r.data;
+  if (!r.data) return out;
+  const { image: _image, ...data } = r.data;
+  const size = JSON.stringify(data).length;
+  if (size <= 4e3 || r.type === "scene" && size <= SCENE_MAX) out.data = data;
   return out;
 }
 function collectFiles(results) {
@@ -39741,7 +40169,7 @@ async function runTool(tool, args) {
       return failure2(transportMessage(res, status.url || hubUrl()));
     }
     const result = finish(tool, plan, args, res, false);
-    log(`${tool.name} ${ms(t0)}ms ${result.isError ? `failed: ${result.content[0].text}` : `ok (${res.results.length} result${res.results.length === 1 ? "" : "s"})`}`);
+    log(`${tool.name} ${ms(t0)}ms ${result.isError ? `failed: ${replyText(result)}` : `ok (${res.results.length} result${res.results.length === 1 ? "" : "s"})`}`);
     return result;
   } catch (err) {
     const message = err instanceof HubError ? hubErrorMessage(err) : err instanceof Error ? err.message : String(err);
@@ -39783,7 +40211,8 @@ function finish(tool, plan, args, res, alreadyRun) {
       data.next_step = `Saved on this computer: ${list}.`;
     }
   }
-  return success2(data, resultCard(results, res.state, files));
+  const images = results.map((r) => r.data?.image).filter((v) => typeof v === "string" && IMAGE_URL.test(v));
+  return success2(data, resultCard(results, res.state, files), images);
 }
 var hookTurn = null;
 var turnFront = null;
@@ -39868,6 +40297,7 @@ async function onTranscript(payloadJson) {
   const transcript = typeof payload.transcript === "string" ? payload.transcript.trim() : "";
   hookTurn = null;
   turnFront = transcript ? { at: Date.now(), front: hookApp(payload.frontmostApp), namesApp: /\bspoken ?parts?\b/i.test(transcript) } : null;
+  turnLog.startTurn(transcript, hookApp(payload.frontmostApp), fastCommandsOn());
   if (!transcript) return {};
   const speechMs = typeof payload.audioDurationMs === "number" && payload.audioDurationMs > 0 ? payload.audioDurationMs : void 0;
   hubMark(speechMs);
@@ -39976,17 +40406,34 @@ async function hookAnswer(name, run) {
 var server = new McpServer(
   { name: "spoken-parts", version: VERSION },
   {
-    instructions: `Spoken Parts is a voice CAD app for plates and brackets, open in the user's browser. The user points with the mouse and speaks: "this", "here" and "these" mean what they point at or selected, which every tool accepts as "pointer". All lengths are millimetres.`
+    instructions: SERVER_INSTRUCTIONS
   }
 );
 for (const tool of TOOLS) {
-  server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: zodShape(tool) }, (args) => runTool(tool, args));
+  server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: zodShape(tool) }, async (args, extra) => {
+    const t0 = performance.now();
+    const raw = takeRawArgs(extra.requestId);
+    const result = await runTool(tool, args);
+    turnLog.toolCall({ tool: tool.name, rawArgs: raw, args, ok: !result.isError, reply: replyText(result), ms: ms(t0) });
+    return result;
+  });
 }
 var hookInput = { payload_json: external_exports.string().describe("The hook payload from VoiceOS, as a JSON string.") };
 server.registerTool(
   HOOK_TOOLS.transcript,
   { title: "Transcript hook", description: "Called by VoiceOS with what the user said in Agent Mode, before the agent runs. Not for the agent to call.", inputSchema: hookInput },
-  ({ payload_json }) => hookAnswer(HOOK_TOOLS.transcript, () => onTranscript(payload_json))
+  async ({ payload_json }) => {
+    let decision = "continue";
+    let reason;
+    const answer = await hookAnswer(HOOK_TOOLS.transcript, async () => {
+      const result = await onTranscript(payload_json);
+      decision = result.decision ?? "continue";
+      reason = result.reason;
+      return result;
+    });
+    turnLog.hookOutcome(decision, reason);
+    return answer;
+  }
 );
 server.registerTool(
   HOOK_TOOLS.dictation,
@@ -39995,8 +40442,18 @@ server.registerTool(
 );
 process.stdin.on("end", () => process.exit(0));
 process.stdin.on("close", () => process.exit(0));
-await server.connect(new StdioServerTransport());
-log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCommandsOn() ? "on" : "off"}, priority ${PRIORITY}`);
+var transport = new StdioServerTransport();
+await server.connect(transport);
+var deliver = transport.onmessage;
+transport.onmessage = (message) => {
+  const call = turnLog.file ? rawToolCall(message) : null;
+  if (call && CAD_TOOLS.has(call.name)) {
+    if (rawArgs.size > 100) rawArgs.clear();
+    rawArgs.set(call.id, call.args);
+  }
+  deliver?.(message);
+};
+log(`ready: v${VERSION} build ${BUILD}, hub ${hubUrl()}, fast commands ${fastCommandsOn() ? "on" : "off"}, priority ${PRIORITY}, turn log ${turnLog.file ?? "off"}`);
 parse3("fillet these 2 mil");
 void hubStatus(500).then(
   (s) => log(`hub is up, ${s.tabs} tab${s.tabs === 1 ? "" : "s"} connected`),

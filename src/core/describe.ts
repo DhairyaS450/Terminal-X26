@@ -68,6 +68,8 @@ export function describeFeature(f: Feature, status?: StepStatus): StepText {
       const nums = Object.entries(f.params).map(([k, v]) => `${k} ${mm(v)}`);
       return { title: `Script: ${f.name}`, detail: nums.length ? nums.join(" · ") : "code", icon: "extrude" };
     }
+    case "rotate":
+      return { title: `Rotate ${mm(Math.abs(f.ang))}°`, detail: `about ${f.axis.toUpperCase()}, ${f.ang > 0 ? "counterclockwise" : "clockwise"}`, icon: "redo" };
   }
 }
 
